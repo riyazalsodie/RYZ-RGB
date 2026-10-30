@@ -59,7 +59,7 @@ enum class InstallPhase {
 
 static InstallPhase g_Phase = InstallPhase::Configuration;
 static float g_Progress = 0.0f;
-static std::string g_StatusDetail = "Ready to install RYZRGB Studio Pro.";
+static std::string g_StatusDetail = "Ready to install RYZ RGB.";
 static std::string g_ErrorMessage = "";
 static std::atomic<bool> g_InstallWorkerRunning{ false };
 
@@ -152,9 +152,9 @@ void RegisterUninstallEntry(const std::wstring& installDir, const std::wstring& 
     HKEY hKey;
     const wchar_t* subKey = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\RYZRGB";
     if (RegCreateKeyExW(HKEY_CURRENT_USER, subKey, 0, NULL, 0, KEY_WRITE, NULL, &hKey, NULL) == ERROR_SUCCESS) {
-        std::wstring displayName = L"RYZRGB Studio Pro";
+        std::wstring displayName = L"RYZ RGB";
         std::wstring displayVersion = L"3.0.0";
-        std::wstring publisher = L"R ! Y 4 Z Systems";
+        std::wstring publisher = L"R ! Y 4 Z";
         std::wstring uninstallStr = L"\"" + installDir + L"\\Uninstall.cmd\"";
         std::wstring iconPath = exePath + L",0";
 
@@ -178,17 +178,17 @@ void WriteUninstallScript(const std::wstring& installDir) {
     if (out.is_open()) {
         out << L"@echo off\n";
         out << L"echo ========================================================\n";
-        out << L"echo  Uninstalling RYZRGB Studio Pro...\n";
+        out << L"echo  Uninstalling RYZ RGB...\n";
         out << L"echo ========================================================\n";
         out << L"taskkill /F /IM RYZRGB.exe >nul 2>&1\n";
         out << L"timeout /t 1 /nobreak >nul\n";
         out << L"reg delete \"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\RYZRGB\" /f >nul 2>&1\n";
         out << L"reg delete \"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\" /v \"RYZRGB\" /f >nul 2>&1\n";
-        out << L"del /q \"%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\RYZRGB Studio Pro.lnk\" >nul 2>&1\n";
-        out << L"del /q \"%USERPROFILE%\\Desktop\\RYZRGB Studio Pro.lnk\" >nul 2>&1\n";
+        out << L"del /q \"%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\RYZ RGB.lnk\" >nul 2>&1\n";
+        out << L"del /q \"%USERPROFILE%\\Desktop\\RYZ RGB.lnk\" >nul 2>&1\n";
         out << L"cd ..\n";
         out << L"rmdir /s /q \"" << installDir << L"\" >nul 2>&1\n";
-        out << L"echo RYZRGB successfully removed.\n";
+        out << L"echo RYZ RGB successfully removed.\n";
         out << L"timeout /t 2 >nul\n";
         out.close();
     }
@@ -265,7 +265,7 @@ void RunInstallationThread() {
     if (g_OptDesktopShortcut) {
         wchar_t desktopPath[MAX_PATH] = { 0 };
         if (SUCCEEDED(SHGetFolderPathW(NULL, CSIDL_DESKTOPDIRECTORY, NULL, 0, desktopPath))) {
-            std::wstring shortcutFile = std::wstring(desktopPath) + L"\\RYZRGB Studio Pro.lnk";
+            std::wstring shortcutFile = std::wstring(desktopPath) + L"\\RYZ RGB.lnk";
             CreateShellShortcut(exeDest, shortcutFile, L"Ultra-Lightweight C++20 RGB Suite", targetDir);
         }
     }
@@ -274,7 +274,7 @@ void RunInstallationThread() {
     if (g_OptStartMenuShortcut) {
         wchar_t programsPath[MAX_PATH] = { 0 };
         if (SUCCEEDED(SHGetFolderPathW(NULL, CSIDL_PROGRAMS, NULL, 0, programsPath))) {
-            std::wstring shortcutFile = std::wstring(programsPath) + L"\\RYZRGB Studio Pro.lnk";
+            std::wstring shortcutFile = std::wstring(programsPath) + L"\\RYZ RGB.lnk";
             CreateShellShortcut(exeDest, shortcutFile, L"Ultra-Lightweight C++20 RGB Suite", targetDir);
         }
     }
@@ -425,7 +425,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLi
     g_hWnd = CreateWindowExW(
         WS_EX_APPWINDOW,
         wc.lpszClassName,
-        L"RYZRGB Studio Pro Setup",
+        L"RYZ RGB Setup",
         WS_POPUP | WS_VISIBLE | WS_MINIMIZEBOX,
         posX, posY, WINDOW_WIDTH, WINDOW_HEIGHT,
         NULL, NULL, wc.hInstance, NULL
@@ -512,15 +512,15 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLi
         float brandCenterY = titleBarHeight * 0.5f;
 
         ImGui::PushFont(fontTitle);
-        ImVec2 titleSize = ImGui::CalcTextSize("RYZRGB");
-        draw->AddText(ImVec2(brandStartX, brandCenterY - titleSize.y * 0.5f), IM_COL32(245, 248, 252, 255), "RYZRGB");
+        ImVec2 titleSize = ImGui::CalcTextSize("RYZ RGB");
+        draw->AddText(ImVec2(brandStartX, brandCenterY - titleSize.y * 0.5f), IM_COL32(245, 248, 252, 255), "RYZ RGB");
         ImGui::PopFont();
 
         float dotX = brandStartX + titleSize.x + 8.0f;
         draw->AddCircleFilled(ImVec2(dotX, brandCenterY), 3.0f, IM_COL32(16, 185, 129, 255));
 
         ImGui::PushFont(fontBadge);
-        const char* setupBadge = "STUDIO PRO SETUP V3.0";
+        const char* setupBadge = "SETUP V3.0";
         draw->AddText(ImVec2(dotX + 8.0f, brandCenterY - 6.0f), IM_COL32(16, 185, 129, 230), setupBadge);
         ImGui::PopFont();
 
@@ -547,7 +547,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLi
             ImGui::PopFont();
 
             ImGui::TextColored(ImVec4(0.60f, 0.65f, 0.70f, 1.0f),
-                "Installs standalone RYZRGB Studio Pro with zero background telemetry, direct USB HID\n"
+                "Installs standalone RYZ RGB with zero background telemetry, direct USB HID\n"
                 "hardware streaming, 360-degree vector waves, audio reactivity, and ambient mirroring.");
 
             ImGui::Spacing();
@@ -586,7 +586,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLi
             ImGui::Checkbox("Add to Start Menu", &g_OptStartMenuShortcut);
 
             ImGui::Checkbox("Start automatically when Windows boots (Minimized to Tray)", &g_OptAutoStartup);
-            ImGui::Checkbox("Launch RYZRGB Studio Pro immediately after install", &g_OptLaunchAfter);
+            ImGui::Checkbox("Launch RYZ RGB immediately after install", &g_OptLaunchAfter);
 
             ImGui::SetCursorPosY((float)WINDOW_HEIGHT - 65.0f);
             ImGui::Separator();
@@ -617,7 +617,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLi
             // Installation Progress View
             ImGui::SetCursorPosY(110.0f);
             ImGui::PushFont(fontHeading);
-            ImGui::TextColored(ImVec4(0.063f, 0.850f, 0.550f, 1.0f), "Deploying RYZRGB Studio Pro...");
+            ImGui::TextColored(ImVec4(0.063f, 0.850f, 0.550f, 1.0f), "Deploying RYZ RGB...");
             ImGui::PopFont();
 
             ImGui::Spacing();
@@ -653,7 +653,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLi
             ImGui::TextColored(ImVec4(0.92f, 0.95f, 0.98f, 1.0f), "%s", compHead);
             ImGui::PopFont();
 
-            const char* compDesc = "RYZRGB Studio Pro has been deployed and registered on your system.";
+            const char* compDesc = "RYZ RGB has been deployed and registered on your system.";
             float descW = ImGui::CalcTextSize(compDesc).x;
             ImGui::SetCursorPosX((WINDOW_WIDTH - descW) * 0.5f);
             ImGui::TextColored(ImVec4(0.60f, 0.65f, 0.70f, 1.0f), "%s", compDesc);
@@ -673,7 +673,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLi
             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.02f, 0.05f, 0.03f, 1.00f));
             ImGui::PushFont(fontHeading);
 
-            if (ImGui::Button("LAUNCH RYZRGB", ImVec2(160.0f, 34.0f))) {
+            if (ImGui::Button("LAUNCH RYZ RGB", ImVec2(160.0f, 34.0f))) {
                 std::wstring exeDest = std::wstring(g_InstallPath) + L"\\RYZRGB.exe";
                 ShellExecuteW(NULL, L"open", exeDest.c_str(), NULL, g_InstallPath, SW_SHOWNORMAL);
                 running = false;

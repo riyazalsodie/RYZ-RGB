@@ -286,7 +286,7 @@ void InitTray(HWND hWnd) {
     g_Nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
     g_Nid.uCallbackMessage = WM_TRAYICON;
     g_Nid.hIcon = LoadIcon(nullptr, IDI_APPLICATION);
-    wcscpy_s(g_Nid.szTip, L"RYZRGB Studio Pro - Native RGB Master");
+    wcscpy_s(g_Nid.szTip, L"RYZ RGB");
     Shell_NotifyIconW(NIM_ADD, &g_Nid);
     g_TrayActive = true;
 }
@@ -958,12 +958,12 @@ LRESULT WINAPI WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         } else if (lParam == WM_RBUTTONUP) {
             POINT pt; ::GetCursorPos(&pt);
             HMENU hMenu = CreatePopupMenu();
-            InsertMenuW(hMenu, 0, MF_BYPOSITION | MF_STRING, ID_TRAY_OPEN, L"Open RYZRGB Studio Pro");
+            InsertMenuW(hMenu, 0, MF_BYPOSITION | MF_STRING, ID_TRAY_OPEN, L"Open RYZ RGB");
             InsertMenuW(hMenu, 1, MF_BYPOSITION | MF_STRING, ID_TRAY_RESYNC, L"Re-sync MSI Controller");
             InsertMenuW(hMenu, 2, MF_BYPOSITION | MF_SEPARATOR, 0, nullptr);
             InsertMenuW(hMenu, 3, MF_BYPOSITION | MF_STRING, ID_TRAY_BLACKOUT, g_MasterPower ? L"Blackout (Turn OFF)" : L"Turn ON");
             InsertMenuW(hMenu, 4, MF_BYPOSITION | MF_SEPARATOR, 0, nullptr);
-            InsertMenuW(hMenu, 5, MF_BYPOSITION | MF_STRING, ID_TRAY_EXIT, L"Exit RYZRGB");
+            InsertMenuW(hMenu, 5, MF_BYPOSITION | MF_STRING, ID_TRAY_EXIT, L"Exit RYZ RGB");
 
             SetForegroundWindow(hWnd);
             UINT cmd = TrackPopupMenu(hMenu, TPM_RETURNCMD | TPM_NONOTIFY, pt.x, pt.y, 0, hWnd, nullptr);
@@ -1008,7 +1008,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR lpCmdLine, int nCmdShow
 
     // Pure Borderless Window without any native OS title bar (WS_CAPTION removed)
     HWND hWnd = ::CreateWindowExW(
-        WS_EX_APPWINDOW, wc.lpszClassName, L"RYZRGB Studio Pro",
+        WS_EX_APPWINDOW, wc.lpszClassName, L"RYZ RGB",
         WS_POPUP | WS_THICKFRAME | WS_MINIMIZEBOX, 100, 100, 1220, 800,
         nullptr, nullptr, wc.hInstance, nullptr
     );
