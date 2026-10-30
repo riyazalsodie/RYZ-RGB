@@ -102,6 +102,10 @@ RYZRGB/
 │   └── nasalization.ttf          # Nasalization (RYZRGB Title Brand Font)
 ├── native-core/                  # Core native C++ implementation
 │   └── main_gui.cpp              # Win32, D3D11, ImGui, HID Engine, Telemetry
+├── installer/                    # Modern standalone GUI setup installer
+│   ├── main_installer.cpp        # C++20 / DX11 / ImGui setup wizard & shell hooks
+│   ├── installer.rc              # Win32 resource script embedding application payload
+│   └── resource.h                # Embedded payload resource IDs
 ├── third_party/                  # Vendored dependencies
 │   └── imgui/                    # Dear ImGui core & Win32/DX11 backends
 ├── ryzrgb_config.ini             # Persistent hardware and custom effect profile storage
@@ -117,7 +121,7 @@ RYZRGB/
 - **Microsoft Visual Studio 2022 / 2026** (C++ Desktop Development workload)
 - **Windows 10/11 SDK** (D3D11, DWM, SetupAPI, HID libraries)
 
-### Compilation Command (MSVC C++20)
+### 1. Compiling the Main Engine (`RYZRGB.exe`)
 
 Open an **x64 Native Tools Command Prompt for VS** and run:
 
@@ -136,7 +140,29 @@ cl /O2 /std:c++20 /EHsc ^
    user32.lib gdi32.lib dwmapi.lib shell32.lib advapi32.lib
 ```
 
-The resulting executable `RYZRGB.exe` is a fully standalone ~1 MB binary requiring zero external DLLs or runtimes.
+### 2. Compiling the Modern Setup Installer (`RYZRGB_Setup.exe`)
+
+To compile the self-contained single-file installer embedding the core executable, assets, and config:
+
+```cmd
+rc.exe /fo "installer\installer.res" "installer\installer.rc"
+
+cl /O2 /std:c++20 /EHsc ^
+   /I"third_party\imgui" /I"installer" ^
+   installer\main_installer.cpp ^
+   third_party\imgui\imgui.cpp ^
+   third_party\imgui\imgui_draw.cpp ^
+   third_party\imgui\imgui_tables.cpp ^
+   third_party\imgui\imgui_widgets.cpp ^
+   third_party\imgui\backends\imgui_impl_win32.cpp ^
+   third_party\imgui\backends\imgui_impl_dx11.cpp ^
+   installer\installer.res ^
+   /Fe:RYZRGB_Setup.exe ^
+   /link /SUBSYSTEM:WINDOWS ^
+   user32.lib gdi32.lib dwmapi.lib shell32.lib advapi32.lib ole32.lib shlwapi.lib d3d11.lib
+```
+
+The resulting `RYZRGB_Setup.exe` is a 2.6 MB self-contained modern GUI wizard with zero external dependencies, automated silent mode (`/S`), custom folder selection, Desktop/Start Menu shortcuts, and Windows Add/Remove Programs integration.
 
 ---
 

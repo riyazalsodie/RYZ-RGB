@@ -1,0 +1,7 @@
+#include "resource.h"
+
+IDR_PAYLOAD_EXE     RCDATA      "../RYZRGB.exe"
+IDR_FONT_MONO       RCDATA      "../assets/jetbrains_mono.ttf"
+IDR_FONT_BOLD       RCDATA      "../assets/jetbrains_mono_bold.ttf"
+IDR_FONT_NASAL      RCDATA      "../assets/nasalization.ttf"
+IDR_CONFIG_INI      RCDATA      "../ryzrgb_config.ini"
