@@ -1,0 +1,51 @@
+# Dependencies
+node_modules/
+third_party/
+
+# Build outputs
+dist/
+dist-ssr/
+*.local
+src-tauri/target/
+
+# Binaries & Compiled Objects
+*.obj
+*.exe
+*.msi
+*.pdb
+*.ilk
+*.exp
+*.lib
+
+# Runtime & WebView Caches
+webview_data/
+EBWebView/
+imgui.ini
+
+# Diagnostics & Crash Logs
+*.log
+*.txt
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# Scratch & Intermediate Testing Utilities
+test_*.cpp
+test_*.exe
+test_*.obj
+turn_off_rgb.cpp
+turn_off_rgb.exe
+turn_off_rgb.obj
+
+# Editor & OS files
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
