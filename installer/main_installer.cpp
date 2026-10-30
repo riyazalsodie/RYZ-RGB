@@ -23,6 +23,7 @@
 #include "backends/imgui_impl_win32.h"
 #include "backends/imgui_impl_dx11.h"
 #include "resource.h"
+#include <wincodec.h>
 
 #pragma comment(lib, "d3d11.lib")
 #pragma comment(lib, "dwmapi.lib")
@@ -30,6 +31,7 @@
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "advapi32.lib")
+#pragma comment(lib, "windowscodecs.lib")
 
 using Microsoft::WRL::ComPtr;
 namespace fs = std::filesystem;
@@ -43,6 +45,7 @@ static IDXGISwapChain*          g_pSwapChain = nullptr;
 static ID3D11RenderTargetView*  g_mainRenderTargetView = nullptr;
 static HWND                     g_hWnd = nullptr;
 static HINSTANCE                g_hInstance = nullptr;
+static ID3D11ShaderResourceView* g_pLogoTexture = nullptr;
 
 // UI Layout & Constants
 static const int WINDOW_WIDTH = 680;
@@ -116,6 +119,160 @@ bool CreateShellShortcut(const std::wstring& targetExe, const std::wstring& shor
 
     hr = ppf->Save(shortcutPath.c_str(), TRUE);
     return SUCCEEDED(hr);
+}
+
+// WIC texture loader from Memory buffer
+bool LoadTextureFromPngMemory(ID3D11Device* device, const void* pData, DWORD dataSize, ID3D11ShaderResourceView** out_srv, int* out_width = nullptr, int* out_height = nullptr) {
+    if (!device || !pData || dataSize == 0 || !out_srv) return false;
+    *out_srv = nullptr;
+
+    IWICImagingFactory* pFactory = nullptr;
+    HRESULT hr = CoCreateInstance(CLSID_WICImagingFactory, NULL, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&pFactory));
+    if (FAILED(hr)) return false;
+
+    IWICStream* pStream = nullptr;
+    hr = pFactory->CreateStream(&pStream);
+    if (FAILED(hr)) { pFactory->Release(); return false; }
+
+    hr = pStream->InitializeFromMemory((BYTE*)pData, dataSize);
+    if (FAILED(hr)) { pStream->Release(); pFactory->Release(); return false; }
+
+    IWICBitmapDecoder* pDecoder = nullptr;
+    hr = pFactory->CreateDecoderFromStream(pStream, NULL, WICDecodeMetadataCacheOnDemand, &pDecoder);
+    if (FAILED(hr)) { pStream->Release(); pFactory->Release(); return false; }
+
+    IWICBitmapFrameDecode* pFrame = nullptr;
+    hr = pDecoder->GetFrame(0, &pFrame);
+    if (FAILED(hr)) { pDecoder->Release(); pStream->Release(); pFactory->Release(); return false; }
+
+    IWICFormatConverter* pConverter = nullptr;
+    hr = pFactory->CreateFormatConverter(&pConverter);
+    if (FAILED(hr)) { pFrame->Release(); pDecoder->Release(); pStream->Release(); pFactory->Release(); return false; }
+
+    hr = pConverter->Initialize(pFrame, GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone, NULL, 0.0, WICBitmapPaletteTypeCustom);
+    if (FAILED(hr)) { pConverter->Release(); pFrame->Release(); pDecoder->Release(); pStream->Release(); pFactory->Release(); return false; }
+
+    UINT width = 0, height = 0;
+    pConverter->GetSize(&width, &height);
+
+    std::vector<BYTE> pixels(width * height * 4);
+    hr = pConverter->CopyPixels(NULL, width * 4, (UINT)pixels.size(), pixels.data());
+    pConverter->Release();
+    pFrame->Release();
+    pDecoder->Release();
+    pStream->Release();
+    pFactory->Release();
+
+    if (FAILED(hr)) return false;
+
+    D3D11_TEXTURE2D_DESC desc;
+    ZeroMemory(&desc, sizeof(desc));
+    desc.Width = width;
+    desc.Height = height;
+    desc.MipLevels = 1;
+    desc.ArraySize = 1;
+    desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    desc.SampleDesc.Count = 1;
+    desc.Usage = D3D11_USAGE_DEFAULT;
+    desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+
+    D3D11_SUBRESOURCE_DATA initData;
+    ZeroMemory(&initData, sizeof(initData));
+    initData.pSysMem = pixels.data();
+    initData.SysMemPitch = width * 4;
+
+    ID3D11Texture2D* pTexture = nullptr;
+    hr = device->CreateTexture2D(&desc, &initData, &pTexture);
+    if (FAILED(hr)) return false;
+
+    D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc;
+    ZeroMemory(&srvDesc, sizeof(srvDesc));
+    srvDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    srvDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+    srvDesc.Texture2D.MipLevels = 1;
+
+    hr = device->CreateShaderResourceView(pTexture, &srvDesc, out_srv);
+    pTexture->Release();
+
+    if (SUCCEEDED(hr)) {
+        if (out_width) *out_width = (int)width;
+        if (out_height) *out_height = (int)height;
+        return true;
+    }
+    return false;
+}
+
+// WIC texture loader from file
+bool LoadTextureFromPngFile(ID3D11Device* device, const wchar_t* filename, ID3D11ShaderResourceView** out_srv, int* out_width = nullptr, int* out_height = nullptr) {
+    if (!device || !filename || !out_srv) return false;
+    *out_srv = nullptr;
+
+    IWICImagingFactory* pFactory = nullptr;
+    HRESULT hr = CoCreateInstance(CLSID_WICImagingFactory, NULL, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&pFactory));
+    if (FAILED(hr)) return false;
+
+    IWICBitmapDecoder* pDecoder = nullptr;
+    hr = pFactory->CreateDecoderFromFilename(filename, NULL, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &pDecoder);
+    if (FAILED(hr)) { pFactory->Release(); return false; }
+
+    IWICBitmapFrameDecode* pFrame = nullptr;
+    hr = pDecoder->GetFrame(0, &pFrame);
+    if (FAILED(hr)) { pDecoder->Release(); pFactory->Release(); return false; }
+
+    IWICFormatConverter* pConverter = nullptr;
+    hr = pFactory->CreateFormatConverter(&pConverter);
+    if (FAILED(hr)) { pFrame->Release(); pDecoder->Release(); pFactory->Release(); return false; }
+
+    hr = pConverter->Initialize(pFrame, GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone, NULL, 0.0, WICBitmapPaletteTypeCustom);
+    if (FAILED(hr)) { pConverter->Release(); pFrame->Release(); pDecoder->Release(); pFactory->Release(); return false; }
+
+    UINT width = 0, height = 0;
+    pConverter->GetSize(&width, &height);
+
+    std::vector<BYTE> pixels(width * height * 4);
+    hr = pConverter->CopyPixels(NULL, width * 4, (UINT)pixels.size(), pixels.data());
+    pConverter->Release();
+    pFrame->Release();
+    pDecoder->Release();
+    pFactory->Release();
+
+    if (FAILED(hr)) return false;
+
+    D3D11_TEXTURE2D_DESC desc;
+    ZeroMemory(&desc, sizeof(desc));
+    desc.Width = width;
+    desc.Height = height;
+    desc.MipLevels = 1;
+    desc.ArraySize = 1;
+    desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    desc.SampleDesc.Count = 1;
+    desc.Usage = D3D11_USAGE_DEFAULT;
+    desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+
+    D3D11_SUBRESOURCE_DATA initData;
+    ZeroMemory(&initData, sizeof(initData));
+    initData.pSysMem = pixels.data();
+    initData.SysMemPitch = width * 4;
+
+    ID3D11Texture2D* pTexture = nullptr;
+    hr = device->CreateTexture2D(&desc, &initData, &pTexture);
+    if (FAILED(hr)) return false;
+
+    D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc;
+    ZeroMemory(&srvDesc, sizeof(srvDesc));
+    srvDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    srvDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+    srvDesc.Texture2D.MipLevels = 1;
+
+    hr = device->CreateShaderResourceView(pTexture, &srvDesc, out_srv);
+    pTexture->Release();
+
+    if (SUCCEEDED(hr)) {
+        if (out_width) *out_width = (int)width;
+        if (out_height) *out_height = (int)height;
+        return true;
+    }
+    return false;
 }
 
 // Extract embedded Win32 resource to physical destination file
@@ -227,6 +384,8 @@ void RunInstallationThread() {
     std::wstring fontMonoDest = targetDir + L"\\assets\\jetbrains_mono.ttf";
     std::wstring fontBoldDest = targetDir + L"\\assets\\jetbrains_mono_bold.ttf";
     std::wstring fontNasalDest = targetDir + L"\\assets\\nasalization.ttf";
+    std::wstring logoDest = targetDir + L"\\assets\\logo.png";
+    std::wstring iconDest = targetDir + L"\\assets\\app_icon.ico";
 
     if (!ExtractResourceToFile(g_hInstance, IDR_FONT_MONO, fontMonoDest)) {
         if (fs::exists(L"assets\\jetbrains_mono.ttf")) fs::copy_file(L"assets\\jetbrains_mono.ttf", fontMonoDest, fs::copy_options::overwrite_existing, ec);
@@ -239,6 +398,14 @@ void RunInstallationThread() {
     if (!ExtractResourceToFile(g_hInstance, IDR_FONT_NASAL, fontNasalDest)) {
         if (fs::exists(L"assets\\nasalization.ttf")) fs::copy_file(L"assets\\nasalization.ttf", fontNasalDest, fs::copy_options::overwrite_existing, ec);
         else if (fs::exists(L"../assets/nasalization.ttf")) fs::copy_file(L"../assets/nasalization.ttf", fontNasalDest, fs::copy_options::overwrite_existing, ec);
+    }
+    if (!ExtractResourceToFile(g_hInstance, IDR_LOGO_PNG, logoDest)) {
+        if (fs::exists(L"assets\\logo.png")) fs::copy_file(L"assets\\logo.png", logoDest, fs::copy_options::overwrite_existing, ec);
+        else if (fs::exists(L"../assets/logo.png")) fs::copy_file(L"../assets/logo.png", logoDest, fs::copy_options::overwrite_existing, ec);
+    }
+    if (!ExtractResourceToFile(g_hInstance, IDR_APP_ICON, iconDest)) {
+        if (fs::exists(L"assets\\app_icon.ico")) fs::copy_file(L"assets\\app_icon.ico", iconDest, fs::copy_options::overwrite_existing, ec);
+        else if (fs::exists(L"../assets/app_icon.ico")) fs::copy_file(L"../assets/app_icon.ico", iconDest, fs::copy_options::overwrite_existing, ec);
     }
 
     g_Progress = 0.65f;
@@ -413,8 +580,14 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLi
         return 0;
     }
 
+    // Load Application Icon
+    HICON hAppIcon = (HICON)LoadImageW(hInstance, MAKEINTRESOURCEW(1), IMAGE_ICON, 32, 32, LR_DEFAULTCOLOR);
+    if (!hAppIcon) hAppIcon = (HICON)LoadImageW(NULL, L"assets/app_icon.ico", IMAGE_ICON, 32, 32, LR_LOADFROMFILE);
+    HICON hAppIconSm = (HICON)LoadImageW(hInstance, MAKEINTRESOURCEW(1), IMAGE_ICON, 16, 16, LR_DEFAULTCOLOR);
+    if (!hAppIconSm) hAppIconSm = (HICON)LoadImageW(NULL, L"assets/app_icon.ico", IMAGE_ICON, 16, 16, LR_LOADFROMFILE);
+
     // Register Window Class with DWM borderless properties
-    WNDCLASSEXW wc = { sizeof(wc), CS_CLASSDC, WndProc, 0L, 0L, hInstance, NULL, NULL, NULL, NULL, L"RYZRGB_Installer_Class", NULL };
+    WNDCLASSEXW wc = { sizeof(wc), CS_CLASSDC, WndProc, 0L, 0L, hInstance, hAppIcon, NULL, NULL, NULL, L"RYZRGB_Installer_Class", hAppIconSm };
     RegisterClassExW(&wc);
 
     int scrW = GetSystemMetrics(SM_CXSCREEN);
@@ -433,6 +606,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLi
 
     if (!g_hWnd) return 1;
 
+    if (hAppIcon) SendMessageW(g_hWnd, WM_SETICON, ICON_BIG, (LPARAM)hAppIcon);
+    if (hAppIconSm) SendMessageW(g_hWnd, WM_SETICON, ICON_SMALL, (LPARAM)hAppIconSm);
+
     // Apply Hardware Rounded Region Clipping (Eliminates black corner wedges)
     HRGN hRgn = CreateRoundRectRgn(0, 0, WINDOW_WIDTH + 1, WINDOW_HEIGHT + 1, CORNER_RADIUS, CORNER_RADIUS);
     SetWindowRgn(g_hWnd, hRgn, TRUE);
@@ -444,6 +620,25 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLi
         CleanupDeviceD3D();
         UnregisterClassW(wc.lpszClassName, wc.hInstance);
         return 1;
+    }
+
+    // Load Neon RZ Cyberpunk Emblem as GPU texture (from embedded resource or file)
+    HRSRC hLogoRes = FindResourceW(hInstance, MAKEINTRESOURCEW(IDR_LOGO_PNG), MAKEINTRESOURCEW(10));
+    if (hLogoRes) {
+        HGLOBAL hData = LoadResource(hInstance, hLogoRes);
+        if (hData) {
+            DWORD sz = SizeofResource(hInstance, hLogoRes);
+            const void* ptr = LockResource(hData);
+            if (ptr && sz > 0) {
+                LoadTextureFromPngMemory(g_pd3dDevice, ptr, sz, &g_pLogoTexture);
+            }
+        }
+    }
+    if (!g_pLogoTexture) {
+        LoadTextureFromPngFile(g_pd3dDevice, L"assets/logo.png", &g_pLogoTexture);
+    }
+    if (!g_pLogoTexture) {
+        LoadTextureFromPngFile(g_pd3dDevice, L"../assets/logo.png", &g_pLogoTexture);
     }
 
     ShowWindow(g_hWnd, SW_SHOWDEFAULT);
@@ -507,9 +702,14 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLi
         draw->AddRectFilled(ImVec2(0, 0), ImVec2((float)WINDOW_WIDTH, titleBarHeight), IM_COL32(11, 13, 16, 255), 12.0f, ImDrawFlags_RoundCornersTop);
         draw->AddLine(ImVec2(0, titleBarHeight), ImVec2((float)WINDOW_WIDTH, titleBarHeight), IM_COL32(30, 36, 44, 200), 1.0f);
 
-        // Title Branding: Nasalization "RYZRGB" + Green Dot + Monospace Subtitle
+        // Title Branding: Logo + Nasalization "RYZ RGB" + Green Dot + Monospace Subtitle
         float brandStartX = 18.0f;
         float brandCenterY = titleBarHeight * 0.5f;
+
+        if (g_pLogoTexture) {
+            draw->AddImage((ImTextureID)g_pLogoTexture, ImVec2(brandStartX, brandCenterY - 12.0f), ImVec2(brandStartX + 24.0f, brandCenterY + 12.0f));
+            brandStartX += 32.0f;
+        }
 
         ImGui::PushFont(fontTitle);
         ImVec2 titleSize = ImGui::CalcTextSize("RYZ RGB");
