@@ -28,6 +28,7 @@
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "windowscodecs.lib")
+#pragma comment(lib, "ole32.lib")
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
@@ -304,6 +305,254 @@ public:
 
 static MsiHardwareEngine g_MsiHardware;
 
+// Direct NVAPI I2C Hardware Lighting Engine for MSI RTX Graphics Cards
+class MsiGpuHardwareEngine {
+private:
+    HMODULE m_hNvApi = nullptr;
+    void* m_hGpu = nullptr;
+    using NvStatus = long;
+    using NvInitialize_t = NvStatus(*)();
+    using NvEnumGPUs_t = NvStatus(*)(void**, unsigned long*);
+    using NvI2CWriteEx_t = NvStatus(*)(void*, void*, unsigned int*);
+    using NvI2CReadEx_t  = NvStatus(*)(void*, void*, unsigned int*);
+
+    NvInitialize_t m_pInit = nullptr;
+    NvEnumGPUs_t   m_pEnum = nullptr;
+    NvI2CWriteEx_t m_pWriteEx = nullptr;
+    NvI2CReadEx_t  m_pReadEx = nullptr;
+
+    bool m_IsConnected = false;
+    unsigned long long m_PacketsSent = 0;
+    int m_ConsecutiveErrors = 0;
+    std::chrono::steady_clock::time_point m_LastSend = std::chrono::steady_clock::now();
+    BYTE m_LastR = 0, m_LastG = 0, m_LastB = 0;
+    int m_LastBrightness = -1;
+
+    struct NV_I2C_INFO_V3 {
+        unsigned long  version;
+        unsigned long  displayMask;
+        unsigned char  bIsDDCPort;
+        unsigned char  i2cDevAddress;
+        unsigned char* pbI2cRegAddress;
+        unsigned long  regAddrSize;
+        unsigned char* pbData;
+        unsigned long  cbSize;
+        unsigned long  i2cSpeed;
+        unsigned long  i2cSpeedKhz;
+        unsigned char  portId;
+        unsigned long  bIsPortIdSet;
+    };
+
+public:
+    MsiGpuHardwareEngine() = default;
+    ~MsiGpuHardwareEngine() { Close(); }
+
+    void Close() {
+        if (m_hNvApi) {
+            FreeLibrary(m_hNvApi);
+            m_hNvApi = nullptr;
+        }
+        m_hGpu = nullptr;
+        m_IsConnected = false;
+    }
+
+    bool EnsureConnected() {
+        if (m_IsConnected && m_hGpu) return true;
+
+        if (!m_hNvApi) {
+            m_hNvApi = LoadLibraryA("C:\\Windows\\System32\\nvapi64.dll");
+            if (!m_hNvApi) m_hNvApi = LoadLibraryA("nvapi64.dll");
+            if (!m_hNvApi) return false;
+        }
+
+        auto QueryInterface = (void*(*)(unsigned int))GetProcAddress(m_hNvApi, "nvapi_QueryInterface");
+        if (!QueryInterface) return false;
+
+        m_pInit = (NvInitialize_t)QueryInterface(0x0150E828);
+        m_pEnum = (NvEnumGPUs_t)QueryInterface(0xE5AC921F);
+        m_pWriteEx = (NvI2CWriteEx_t)QueryInterface(0x283AC65A);
+        m_pReadEx = (NvI2CReadEx_t)QueryInterface(0x4D7B0709);
+
+        if (!m_pInit || !m_pEnum || !m_pWriteEx || !m_pReadEx) return false;
+        if (m_pInit() != 0) return false;
+
+        void* gpus[16] = {0};
+        unsigned long count = 0;
+        if (m_pEnum(gpus, &count) != 0 || count == 0) return false;
+
+        m_hGpu = gpus[0];
+        m_IsConnected = true;
+        m_ConsecutiveErrors = 0;
+        return true;
+    }
+
+    bool WriteByte(unsigned char reg, unsigned char val) {
+        if (!EnsureConnected()) return false;
+
+        NV_I2C_INFO_V3 info{};
+        info.version = (unsigned long)(sizeof(NV_I2C_INFO_V3) | (3 << 16));
+        info.displayMask = 0;
+        info.bIsDDCPort = 0;
+        info.i2cDevAddress = 0x68 << 1;
+        unsigned char r = reg;
+        info.pbI2cRegAddress = &r;
+        info.regAddrSize = 1;
+        unsigned char d = val;
+        info.pbData = &d;
+        info.cbSize = 1;
+        info.i2cSpeed = 0xFFFF;
+        info.i2cSpeedKhz = 0;
+        info.portId = 1;
+        info.bIsPortIdSet = 1;
+
+        unsigned int unknown = 0;
+        NvStatus st = m_pWriteEx(m_hGpu, &info, &unknown);
+        if (st == 0) {
+            m_PacketsSent++;
+            m_ConsecutiveErrors = 0;
+            return true;
+        } else {
+            m_ConsecutiveErrors++;
+            return false;
+        }
+    }
+
+    bool StreamGpuLeds(BYTE r, BYTE g, BYTE b, int brightnessPercent, bool force = false) {
+        if (!force) {
+            // Throttle to 30ms to preserve PCIe I2C bus bandwidth
+            auto now = std::chrono::steady_clock::now();
+            auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - m_LastSend).count();
+            if (elapsed < 30) return true;
+            m_LastSend = now;
+
+            // Skip if color and brightness haven't changed
+            if (r == m_LastR && g == m_LastG && b == m_LastB && brightnessPercent == m_LastBrightness) {
+                return true;
+            }
+        }
+
+        if (!EnsureConnected()) return false;
+
+        m_LastR = r;
+        m_LastG = g;
+        m_LastB = b;
+        m_LastBrightness = brightnessPercent;
+
+        // Brightness register (0-100)
+        WriteByte(0x36, (unsigned char)brightnessPercent);
+
+        // Mode: 0x20 = Direct/Software Mode
+        WriteByte(0x22, 0x20);
+
+        // Primary lighting zone (Logo)
+        WriteByte(0x23, r);
+        WriteByte(0x24, g);
+        WriteByte(0x25, b);
+
+        // Secondary lighting zone (Edge bar)
+        WriteByte(0x26, r);
+        WriteByte(0x27, g);
+        WriteByte(0x28, b);
+
+        return true;
+    }
+
+    void AutoFixGpu() {
+        Close();
+        EnsureConnected();
+        StreamGpuLeds(255, 255, 255, 100, true);
+    }
+
+    bool IsConnected() const { return m_IsConnected; }
+    int GetErrorCount() const { return m_ConsecutiveErrors; }
+    unsigned long long GetPacketsSent() const { return m_PacketsSent; }
+};
+
+static MsiGpuHardwareEngine g_MsiGpuHardware;
+
+// Direct GPU Hardware Telemetry & Architecture Introspection Engine
+struct GpuTelemetryInfo {
+    std::string name = "Detecting Graphics Adapter...";
+    std::string shortName = "MSI GPU";
+    std::string vendor = "NVIDIA";
+    std::string subvendor = "MSI (Micro-Star International)";
+    UINT vendorId = 0x10DE;
+    UINT deviceId = 0;
+    UINT subSysId = 0;
+    size_t dedicatedVramMb = 0;
+    bool isMsi = false;
+    bool isValid = false;
+};
+
+static GpuTelemetryInfo g_GpuInfo;
+
+void DetectGpuHardware(ID3D11Device* pDevice) {
+    if (!pDevice) return;
+    IDXGIDevice* pDXGIDevice = nullptr;
+    if (FAILED(pDevice->QueryInterface(__uuidof(IDXGIDevice), (void**)&pDXGIDevice))) return;
+
+    IDXGIAdapter* pAdapter = nullptr;
+    if (SUCCEEDED(pDXGIDevice->GetAdapter(&pAdapter))) {
+        DXGI_ADAPTER_DESC desc{};
+        if (SUCCEEDED(pAdapter->GetDesc(&desc))) {
+            char chDesc[128] = {0};
+            size_t converted = 0;
+            wcstombs_s(&converted, chDesc, sizeof(chDesc), desc.Description, _TRUNCATE);
+            g_GpuInfo.name = chDesc;
+            g_GpuInfo.vendorId = desc.VendorId;
+            g_GpuInfo.deviceId = desc.DeviceId;
+            g_GpuInfo.subSysId = desc.SubSysId;
+            g_GpuInfo.dedicatedVramMb = desc.DedicatedVideoMemory / (1024 * 1024);
+
+            USHORT subVendorLo = (USHORT)(desc.SubSysId & 0xFFFF);
+            USHORT subVendorHi = (USHORT)((desc.SubSysId >> 16) & 0xFFFF);
+
+            if (desc.VendorId == 0x1462 || subVendorLo == 0x1462 || subVendorHi == 0x1462) {
+                g_GpuInfo.isMsi = true;
+                g_GpuInfo.subvendor = "MSI (Micro-Star International)";
+            } else if (subVendorLo == 0x1043 || subVendorHi == 0x1043) {
+                g_GpuInfo.subvendor = "ASUS";
+            } else if (subVendorLo == 0x1458 || subVendorHi == 0x1458) {
+                g_GpuInfo.subvendor = "Gigabyte";
+            } else if (subVendorLo == 0x3842 || subVendorHi == 0x3842) {
+                g_GpuInfo.subvendor = "EVGA";
+            } else if (subVendorLo == 0x196E || subVendorHi == 0x196E) {
+                g_GpuInfo.subvendor = "PNY";
+            } else if (subVendorLo == 0x10B0 || subVendorHi == 0x10B0) {
+                g_GpuInfo.subvendor = "GAINWARD";
+            } else if (subVendorLo == 0x19DA || subVendorHi == 0x19DA) {
+                g_GpuInfo.subvendor = "Zotac";
+            } else {
+                g_GpuInfo.subvendor = "Standard / OEM";
+            }
+
+            if (desc.VendorId == 0x10DE) g_GpuInfo.vendor = "NVIDIA";
+            else if (desc.VendorId == 0x1002) g_GpuInfo.vendor = "AMD";
+            else if (desc.VendorId == 0x8086) g_GpuInfo.vendor = "Intel";
+            else g_GpuInfo.vendor = "DirectX";
+
+            // Clean short name for menus and badges
+            std::string s = g_GpuInfo.name;
+            size_t pos = s.find("NVIDIA GeForce ");
+            if (pos != std::string::npos) s.erase(pos, 15);
+            pos = s.find("NVIDIA ");
+            if (pos != std::string::npos) s.erase(pos, 7);
+            pos = s.find("AMD Radeon ");
+            if (pos != std::string::npos) s.erase(pos, 11);
+
+            if (g_GpuInfo.isMsi) {
+                g_GpuInfo.shortName = "MSI " + s;
+            } else {
+                g_GpuInfo.shortName = s;
+            }
+
+            g_GpuInfo.isValid = true;
+        }
+        pAdapter->Release();
+    }
+    pDXGIDevice->Release();
+}
+
 // Application Settings & System Integration
 struct AppSettings {
     bool minimizeToTray = true;
@@ -411,9 +660,11 @@ struct ZoneConfig {
 
 static bool       g_SyncAll = true;
 static bool       g_MasterPower = true;
+static bool       g_GpuIndependentBrightness = true; // Allows changing GPU brightness separately from MB/fans
 static ZoneConfig g_MasterZone;
 static ZoneConfig g_Zone1;
 static ZoneConfig g_Zone2;
+static ZoneConfig g_GpuZone;
 static float      g_LiveFPS = 60.0f;
 static int        g_ActiveNavTab = 0; // 0: Studio, 1: Chassis, 2: Presets, 3: Settings, 4: Diagnostics
 
@@ -489,6 +740,7 @@ bool SaveAllConfig(const std::string& filename = "") {
     out << "[General]\n";
     out << "masterPower=" << (g_MasterPower ? 1 : 0) << "\n";
     out << "syncAll=" << (g_SyncAll ? 1 : 0) << "\n";
+    out << "gpuIndependentBrightness=" << (g_GpuIndependentBrightness ? 1 : 0) << "\n";
     out << "streamRateFps=" << g_Settings.streamRateFps << "\n";
     out << "minimizeToTray=" << (g_Settings.minimizeToTray ? 1 : 0) << "\n";
     out << "closeToTray=" << (g_Settings.closeToTray ? 1 : 0) << "\n";
@@ -501,6 +753,8 @@ bool SaveAllConfig(const std::string& filename = "") {
     SaveZoneToStream(out, "Zone1", g_Zone1);
     out << "\n";
     SaveZoneToStream(out, "Zone2", g_Zone2);
+    out << "\n";
+    SaveZoneToStream(out, "GpuZone", g_GpuZone);
     out << "\n";
 
     out << "[Profiles]\n";
@@ -612,6 +866,7 @@ bool LoadAllConfig(const std::string& filename = "") {
         if (currentSection == "General") {
             if (k == "masterPower") g_MasterPower = (v == "1");
             else if (k == "syncAll") g_SyncAll = (v == "1");
+            else if (k == "gpuIndependentBrightness") g_GpuIndependentBrightness = (v == "1");
             else if (k == "streamRateFps") g_Settings.streamRateFps = std::atoi(v.c_str());
             else if (k == "minimizeToTray") g_Settings.minimizeToTray = (v == "1");
             else if (k == "closeToTray") g_Settings.closeToTray = (v == "1");
@@ -624,6 +879,8 @@ bool LoadAllConfig(const std::string& filename = "") {
             ParseZoneKey(g_Zone1, k, v);
         } else if (currentSection == "Zone2") {
             ParseZoneKey(g_Zone2, k, v);
+        } else if (currentSection == "GpuZone") {
+            ParseZoneKey(g_GpuZone, k, v);
         } else if (currentSection == "Profiles") {
             if (k == "count") expectedProfiles = std::atoi(v.c_str());
         } else if (currentSection.rfind("Profile_", 0) == 0) {
@@ -638,6 +895,10 @@ bool LoadAllConfig(const std::string& filename = "") {
 
     if (!loadedProfiles.empty()) {
         g_SavedProfiles = loadedProfiles;
+    }
+
+    if (g_GpuZone.brightness <= 0) {
+        g_GpuZone.brightness = 70;
     }
 
     in.close();
@@ -1229,17 +1490,22 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR lpCmdLine, int nCmdShow
         g_LiveFPS = (dt > 0.0f) ? (1.0f / dt) : 60.0f;
 
         // Generate per-LED spatial buffers for physical flow
-        std::vector<BYTE> buf1, buf2;
+        std::vector<BYTE> buf1, buf2, bufGpu;
         BYTE avgR1 = 0, avgG1 = 0, avgB1 = 0;
         BYTE avgR2 = 0, avgG2 = 0, avgB2 = 0;
+        BYTE avgRgpu = 0, avgGgpu = 0, avgBgpu = 0;
         int activeBrightness = g_MasterPower ? (g_SyncAll ? g_MasterZone.brightness : (std::max)(g_Zone1.brightness, g_Zone2.brightness)) : 0;
 
         if (g_SyncAll) {
             GenerateLedBuffer(g_MasterZone, globalTime, 0.0f, buf1, avgR1, avgG1, avgB1);
             GenerateLedBuffer(g_MasterZone, globalTime, 0.5f, buf2, avgR2, avgG2, avgB2);
+            ZoneConfig gpuCfg = g_MasterZone;
+            if (g_GpuIndependentBrightness) gpuCfg.brightness = g_GpuZone.brightness;
+            GenerateLedBuffer(gpuCfg, globalTime, 0.25f, bufGpu, avgRgpu, avgGgpu, avgBgpu);
         } else {
             GenerateLedBuffer(g_Zone1, globalTime, 0.0f, buf1, avgR1, avgG1, avgB1);
             GenerateLedBuffer(g_Zone2, globalTime, 0.5f, buf2, avgR2, avgG2, avgB2);
+            GenerateLedBuffer(g_GpuZone, globalTime, 0.25f, bufGpu, avgRgpu, avgGgpu, avgBgpu);
         }
 
         // Hardware dispatch throttled to selected stream rate (e.g., 33ms = 30fps)
@@ -1247,6 +1513,11 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR lpCmdLine, int nCmdShow
         auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(now - lastHardwareSend).count();
         if (elapsedMs >= intervalMs) {
             g_MsiHardware.StreamSpatialLeds(buf1, buf2, avgR1, avgG1, avgB1, activeBrightness);
+
+            // Stream to physical MSI GPU lighting controller (Logo & Edge bar)
+            int activeGpuBright = g_MasterPower ? (g_GpuIndependentBrightness ? g_GpuZone.brightness : activeBrightness) : 0;
+            g_MsiGpuHardware.StreamGpuLeds(avgRgpu, avgGgpu, avgBgpu, activeGpuBright);
+
             lastHardwareSend = now;
         }
 
@@ -1376,9 +1647,15 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR lpCmdLine, int nCmdShow
         ImGui::Separator();
         ImGui::Spacing();
 
-        // Live Health Badge
-        ImGui::TextColored(ImVec4(0.30f, 0.75f, 0.45f, 1.0f), "SYSTEM HEALTH");
-        ImGui::TextColored(ImVec4(0.20f, 0.98f, 0.55f, 1.0f), "USB 0x1462:0x7C95");
+        // Live Hardware Badge
+        ImGui::TextColored(ImVec4(0.30f, 0.75f, 0.45f, 1.0f), "SYSTEM HARDWARE");
+        ImGui::TextColored(ImVec4(0.20f, 0.98f, 0.55f, 1.0f), "MB: MSI B550M");
+        if (g_GpuInfo.isValid) {
+            ImGui::TextColored(ImVec4(0.20f, 0.98f, 0.55f, 1.0f), "GPU: %s", g_GpuInfo.shortName.c_str());
+        }
+        int curMbBright = g_SyncAll ? g_MasterZone.brightness : g_Zone1.brightness;
+        int curGpuBright = g_GpuIndependentBrightness ? g_GpuZone.brightness : curMbBright;
+        ImGui::TextColored(ImVec4(0.40f, 0.80f, 1.0f, 1.0f), "MB: %d%% | GPU: %d%%", curMbBright, curGpuBright);
         ImGui::TextColored(ImVec4(0.40f, 0.80f, 1.0f, 1.0f), "Rate: %d FPS", g_Settings.streamRateFps);
         ImGui::Text("RAM: 14.8 MB");
 
@@ -1430,6 +1707,10 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR lpCmdLine, int nCmdShow
                 ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.06f, 0.45f, 0.22f, 1.0f));
                 if (ImGui::Button("  INDEPENDENT CHANNELS  ", ImVec2(180, 26))) {}
                 ImGui::PopStyleColor();
+            }
+            if (g_GpuInfo.isValid) {
+                ImGui::SameLine(0, 20.0f);
+                ImGui::TextColored(ImVec4(0.35f, 0.85f, 0.55f, 1.0f), "[ Targets: MSI MB + %s ]", g_GpuInfo.shortName.c_str());
             }
             ImGui::EndChild();
 
@@ -1533,11 +1814,59 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR lpCmdLine, int nCmdShow
             };
 
             if (g_SyncAll) {
-                RenderZoneCard(g_MasterZone, "Master", "MASTER CHANNEL LIGHTING ENGINE");
+                RenderZoneCard(g_MasterZone, "Master", "MASTER CHANNEL LIGHTING ENGINE (MOTHERBOARD & FANS)");
+                ImGui::Spacing();
+
+                // Dedicated Separate GPU Brightness Control Card
+                ImGui::TextColored(ImVec4(0.20f, 0.98f, 0.55f, 1.0f), "DEDICATED GRAPHICS CARD (GPU) BRIGHTNESS");
+                ImGui::Spacing();
+                ImGui::BeginChild("CardGpuBrightness", ImVec2(0, 115), true);
+                ImGui::Checkbox("Separate GPU Brightness from Motherboard & Fans", &g_GpuIndependentBrightness);
+                ImGui::Spacing();
+
+                if (!g_GpuIndependentBrightness) {
+                    ImGui::TextColored(ImVec4(0.5f, 0.85f, 0.65f, 1.0f), "Status: GPU Brightness linked to Master (%d%%)", g_MasterZone.brightness);
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton("Unlink to Adjust Separately")) {
+                        g_GpuIndependentBrightness = true;
+                        g_GpuZone.brightness = g_MasterZone.brightness;
+                    }
+                } else {
+                    ImGui::TextColored(ImVec4(0.35f, 0.85f, 0.55f, 1.0f), "GPU Independent Brightness (0-100%):");
+                    ImGui::SetNextItemWidth(260.0f);
+                    ImGui::SliderInt("##GpuBrightSync", &g_GpuZone.brightness, 0, 100, "%d%%");
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton("0%##Gpu")) g_GpuZone.brightness = 0;
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton("25%##Gpu")) g_GpuZone.brightness = 25;
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton("50%##Gpu")) g_GpuZone.brightness = 50;
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton("75%##Gpu")) g_GpuZone.brightness = 75;
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton("100%##Gpu")) g_GpuZone.brightness = 100;
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton("Match MB##Gpu")) g_GpuZone.brightness = g_MasterZone.brightness;
+
+                    ImGui::Spacing();
+                    ImGui::TextColored(ImVec4(0.40f, 0.80f, 1.0f, 1.0f), "Target: %s (Active Custom Level: %d%%)", g_GpuInfo.shortName.c_str(), g_GpuZone.brightness);
+                }
+
+                ImGui::Spacing();
+                if (ImGui::Button("  Turn On / Wake GPU RGB Hardware  ", ImVec2(270, 24))) {
+                    g_MsiGpuHardware.AutoFixGpu();
+                    SetStatusBanner("Dispatched Hardware Wake Sequence to GPU RGB MCU!");
+                }
+                ImGui::SameLine();
+                ImGui::TextColored(ImVec4(0.35f, 0.85f, 0.55f, 1.0f), "MCU Pipeline: %s", g_MsiGpuHardware.IsConnected() ? "Armed (Port 1 @ 0x68)" : "Searching...");
+
+                ImGui::EndChild();
             } else {
                 RenderZoneCard(g_Zone1, "Z1", "CHANNEL 1 (JRAINBOW1 - REAR / CPU)");
                 ImGui::Spacing();
                 RenderZoneCard(g_Zone2, "Z2", "CHANNEL 2 (JRAINBOW2 - FRONT INTAKE / TOP)");
+                ImGui::Spacing();
+                RenderZoneCard(g_GpuZone, "GPU", "CHANNEL 3: MSI DEDICATED GRAPHICS CARD (GPU)");
             }
         }
 
@@ -1578,6 +1907,33 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR lpCmdLine, int nCmdShow
             }
             drawList->AddCircle(fan2Center, 72.0f, IM_COL32(20, 180, 100, 90), 32, 2.0f);
             drawList->AddText(ImVec2(fan2Center.x - 55, fan2Center.y + 88), IM_COL32(200, 240, 215, 255), "JRAINBOW2 (Front)");
+
+            // MSI Dedicated GPU Card Preview (Independent Brightness Pipeline)
+            ImVec2 gpuP0(canvasP0.x + 520, canvasP0.y + 135);
+            ImVec2 gpuSz(210, 95);
+            drawList->AddRectFilled(gpuP0, ImVec2(gpuP0.x + gpuSz.x, gpuP0.y + gpuSz.y), IM_COL32(10, 16, 12, 240), 6.0f);
+            drawList->AddRect(gpuP0, ImVec2(gpuP0.x + gpuSz.x, gpuP0.y + gpuSz.y), IM_COL32(20, 180, 100, 120), 6.0f, 0, 1.5f);
+            
+            // GPU Real-time Color from bufGpu (respecting independent GPU brightness)
+            ImU32 gpuRgbCol = (!bufGpu.empty() && g_MasterPower) ? IM_COL32(bufGpu[0], bufGpu[1], bufGpu[2], 255) : IM_COL32(8, 12, 10, 255);
+            ImU32 gpuFanRingCol = (!bufGpu.empty() && g_MasterPower) ? IM_COL32(bufGpu[0], bufGpu[1], bufGpu[2], 140) : IM_COL32(20, 180, 100, 60);
+
+            // GPU Dual Torx Fans with illuminated accent rings
+            drawList->AddCircleFilled(ImVec2(gpuP0.x + 55, gpuP0.y + 44), 26.0f, IM_COL32(5, 9, 7, 255));
+            drawList->AddCircle(ImVec2(gpuP0.x + 55, gpuP0.y + 44), 26.0f, gpuFanRingCol, 24, 1.5f);
+            drawList->AddCircleFilled(ImVec2(gpuP0.x + 135, gpuP0.y + 44), 26.0f, IM_COL32(5, 9, 7, 255));
+            drawList->AddCircle(ImVec2(gpuP0.x + 135, gpuP0.y + 44), 26.0f, gpuFanRingCol, 24, 1.5f);
+            
+            // GPU Identification Header
+            drawList->AddText(ImVec2(gpuP0.x + 10, gpuP0.y + 8), IM_COL32(52, 211, 153, 255), g_GpuInfo.shortName.c_str());
+            
+            // Real-time RGB LED Edge Lightbar
+            drawList->AddRectFilled(ImVec2(gpuP0.x + 12, gpuP0.y + gpuSz.y - 12), ImVec2(gpuP0.x + gpuSz.x - 12, gpuP0.y + gpuSz.y - 6), gpuRgbCol, 3.0f);
+            
+            int activeGpuBright = g_MasterPower ? (g_GpuIndependentBrightness ? g_GpuZone.brightness : (g_SyncAll ? g_MasterZone.brightness : g_Zone1.brightness)) : 0;
+            char gpuBrightText[64];
+            sprintf_s(gpuBrightText, "GPU Bright: %d%% (%s)", activeGpuBright, g_GpuIndependentBrightness ? "Separate" : "Sync");
+            drawList->AddText(ImVec2(gpuP0.x + 24, gpuP0.y + gpuSz.y + 8), IM_COL32(200, 240, 215, 255), gpuBrightText);
 
             // Top Flowing ARGB Strip
             float fanDir = (g_SyncAll ? g_MasterZone.direction : g_Zone1.direction) == 0 ? 1.0f : -1.0f;
@@ -1772,7 +2128,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR lpCmdLine, int nCmdShow
             ImGui::TextColored(ImVec4(0.20f, 0.98f, 0.55f, 1.0f), "HARDWARE TELEMETRY & DIAGNOSTICS");
             ImGui::Spacing();
 
-            ImGui::BeginChild("CardTelemetry", ImVec2(0, 225), true, ImGuiWindowFlags_NoScrollbar);
+            ImGui::BeginChild("CardTelemetry", ImVec2(0, 350), true, ImGuiWindowFlags_NoScrollbar);
             ImGui::Columns(2, "telemetryCols", true);
 
             ImGui::Text("Motherboard Model:");
@@ -1783,14 +2139,57 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR lpCmdLine, int nCmdShow
             ImGui::TextColored(ImVec4(0.2f, 1.0f, 0.5f, 1.0f), "0x1462 : 0x7C95");
             ImGui::Spacing();
 
-            ImGui::Text("HID Pipeline Status:");
+            ImGui::Text("Graphics Card (GPU):");
+            if (g_GpuInfo.isValid) {
+                std::string fullGpu = (g_GpuInfo.isMsi ? "MSI " : "") + g_GpuInfo.name;
+                ImGui::TextColored(ImVec4(0.2f, 1.0f, 0.5f, 1.0f), "%s", fullGpu.c_str());
+            } else {
+                ImGui::TextColored(ImVec4(1.0f, 0.3f, 0.3f, 1.0f), "Scanning GPU Adapter...");
+            }
+            ImGui::Spacing();
+
+            ImGui::Text("GPU Subsystem Vendor:");
+            if (g_GpuInfo.isValid) {
+                ImGui::TextColored(ImVec4(0.2f, 1.0f, 0.5f, 1.0f), "0x%08X (%s)", g_GpuInfo.subSysId, g_GpuInfo.subvendor.c_str());
+            } else {
+                ImGui::TextColored(ImVec4(0.5f, 0.5f, 0.5f, 1.0f), "N/A");
+            }
+            ImGui::Spacing();
+
+            ImGui::Text("Dedicated Video Memory:");
+            if (g_GpuInfo.isValid) {
+                ImGui::TextColored(ImVec4(0.2f, 1.0f, 0.5f, 1.0f), "%zu MB VRAM (DirectX 11 Hardware Sync)", g_GpuInfo.dedicatedVramMb);
+            } else {
+                ImGui::TextColored(ImVec4(0.5f, 0.5f, 0.5f, 1.0f), "N/A");
+            }
+            ImGui::Spacing();
+
+            ImGui::Text("GPU Independent Brightness:");
+            int curGpuBright = g_GpuIndependentBrightness ? g_GpuZone.brightness : (g_SyncAll ? g_MasterZone.brightness : g_Zone1.brightness);
+            ImGui::TextColored(ImVec4(0.2f, 1.0f, 0.5f, 1.0f), "%d%% (%s)", curGpuBright, g_GpuIndependentBrightness ? "Separated from Motherboard/Fans" : "Synchronized with Master");
+
+            ImGui::NextColumn();
+
+            ImGui::Text("Motherboard HID Pipeline:");
             if (g_MsiHardware.IsConnected()) {
                 ImGui::TextColored(ImVec4(0.2f, 1.0f, 0.5f, 1.0f), "ONLINE (Report 0x53 ARGB 725B)");
             } else {
                 ImGui::TextColored(ImVec4(1.0f, 0.3f, 0.3f, 1.0f), "OFFLINE");
             }
+            ImGui::Spacing();
 
-            ImGui::NextColumn();
+            ImGui::Text("GPU I2C Lighting Pipeline:");
+            if (g_MsiGpuHardware.IsConnected()) {
+                ImGui::TextColored(ImVec4(0.2f, 1.0f, 0.5f, 1.0f), "ONLINE (NVAPI I2C Port 1 @ 0x68)");
+            } else {
+                ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "STANDBY / ARMED");
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Wake / Re-sync GPU RGB", ImVec2(180, 20))) {
+                g_MsiGpuHardware.AutoFixGpu();
+                SetStatusBanner("GPU RGB Controller re-synchronized & awakened!");
+            }
+            ImGui::Spacing();
 
             ImGui::Text("Active Frame Rate:");
             ImGui::TextColored(ImVec4(0.2f, 1.0f, 0.5f, 1.0f), "%.1f FPS", g_LiveFPS);
@@ -1800,8 +2199,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR lpCmdLine, int nCmdShow
             ImGui::TextColored(ImVec4(0.2f, 1.0f, 0.5f, 1.0f), "%llu Packets", g_MsiHardware.GetPacketsSent());
             ImGui::Spacing();
 
-            ImGui::Text("Consecutive USB Errors:");
-            ImGui::TextColored(ImVec4(0.2f, 1.0f, 0.5f, 1.0f), "%d (Zero Lost Packets)", g_MsiHardware.GetErrorCount());
+            ImGui::Text("Total GPU Frames Streamed:");
+            ImGui::TextColored(ImVec4(0.2f, 1.0f, 0.5f, 1.0f), "%llu Packets", g_MsiGpuHardware.GetPacketsSent());
             ImGui::Spacing();
 
             ImGui::Text("RAM Footprint:");
@@ -1830,6 +2229,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR lpCmdLine, int nCmdShow
     // Blackout on exit
     std::vector<BYTE> z1(360, 0), z2(360, 0);
     g_MsiHardware.StreamSpatialLeds(z1, z2, 0, 0, 0, 0, true);
+    g_MsiGpuHardware.StreamGpuLeds(0, 0, 0, 0, true);
+    g_MsiGpuHardware.Close();
 
     RemoveTray();
 
@@ -1879,6 +2280,7 @@ bool CreateDeviceD3D(HWND hWnd) {
     if (res != S_OK) return false;
 
     CreateRenderTarget();
+    DetectGpuHardware(g_pd3dDevice);
     return true;
 }
 
