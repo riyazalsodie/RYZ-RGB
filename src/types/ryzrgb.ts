@@ -105,43 +105,108 @@ export interface FullStatePayload {
 }
 
 export type ZoneKey = 'master' | 'zone1' | 'zone2' | 'gpu'
-export type NavTab = 'studio' | 'chassis' | 'presets' | 'settings' | 'telemetry'
+export type NavTab = 'lighting' | 'presets' | 'preview' | 'settings'
 
 export const EFFECTS: { id: number; name: string }[] = [
-  { id: 0, name: '01. SignalRGB Rainbow Wave (Fluid Spectrum Flow)' },
-  { id: 1, name: '02. Flow RGB (Custom Multi-Color Palette Flow)' },
-  { id: 2, name: '03. Static Solid Color' },
-  { id: 3, name: '04. Color Shift Cycle' },
-  { id: 4, name: '05. Breathing Pulse (Single)' },
-  { id: 5, name: '06. Dual Tone Complementary' },
-  { id: 6, name: '07. Cyberpunk Neon (Cyan/Magenta)' },
-  { id: 7, name: '08. Matrix Digital Rain (Terminal)' },
-  { id: 8, name: '09. Ocean Tide (Deep Blue/Aqua)' },
-  { id: 9, name: '10. Sunset Horizon (Amber/Rose)' },
-  { id: 10, name: '11. Northern Lights (Emerald Aurora)' },
-  { id: 11, name: '12. Fire & Lava (Ember Flicker)' },
-  { id: 12, name: '13. Toxic Acid (Lime/Yellow)' },
-  { id: 13, name: '14. Vaporwave Sunset (Synthwave)' },
-  { id: 14, name: '15. Solar Flare (Golden Crimson)' },
-  { id: 15, name: '16. Police Pursuit (Red/Blue Strobe)' },
-  { id: 16, name: '17. Meteor Shower (Speed Cascade)' },
-  { id: 17, name: '18. Starry Night (Shimmer Twinkle)' },
-  { id: 18, name: '19. Strobe Storm (High Energy)' },
-  { id: 19, name: '20. Ice Blizzard (Frost White/Cyan)' },
-  { id: 20, name: '21. Marquee Running Chase' },
-  { id: 21, name: '22. Pulse Wave (Heartbeat Double)' },
-  { id: 22, name: '23. Candy Cane (Red/Ice White)' },
-  { id: 23, name: '24. Emerald Forest (Deep Pine)' },
-  { id: 24, name: '25. Amethyst Crystal (Royal Violet)' },
-  { id: 25, name: '26. Gold Ingot (Metallic Bronze)' },
-  { id: 26, name: '27. Blood Moon (Eerie Crimson)' },
-  { id: 27, name: '28. Heatmap Thermal (Cold to Hot)' },
-  { id: 28, name: '29. Lava Lamp (Viscous Bleed)' },
-  { id: 29, name: '30. Disco Party (Multi-Color Flash)' },
-  { id: 30, name: '31. Screen Ambient Mirror (Live Desktop Edge Sync)' },
-  { id: 31, name: '32. Audio Reactive Pulse (Beat Rhythm Dynamic)' },
-  { id: 32, name: '33. Thermal Hardware Guard (Green-to-Red Alert)' },
-  { id: 33, name: '34. Blackout / Turn Completely OFF' },
+  { id: 0, name: 'Rainbow Wave' },
+  { id: 1, name: 'Color Flow' },
+  { id: 2, name: 'Solid Color' },
+  { id: 3, name: 'Color Cycle' },
+  { id: 4, name: 'Breathing' },
+  { id: 5, name: 'Dual Tone' },
+  { id: 6, name: 'Cyberpunk' },
+  { id: 7, name: 'Matrix Rain' },
+  { id: 8, name: 'Ocean' },
+  { id: 9, name: 'Sunset' },
+  { id: 10, name: 'Aurora' },
+  { id: 11, name: 'Fire' },
+  { id: 12, name: 'Toxic Acid' },
+  { id: 13, name: 'Vaporwave' },
+  { id: 14, name: 'Solar Flare' },
+  { id: 15, name: 'Police' },
+  { id: 16, name: 'Meteor' },
+  { id: 17, name: 'Starry Night' },
+  { id: 18, name: 'Strobe' },
+  { id: 19, name: 'Ice Blizzard' },
+  { id: 20, name: 'Chase' },
+  { id: 21, name: 'Heartbeat' },
+  { id: 22, name: 'Candy Cane' },
+  { id: 23, name: 'Emerald Forest' },
+  { id: 24, name: 'Amethyst' },
+  { id: 25, name: 'Gold' },
+  { id: 26, name: 'Blood Moon' },
+  { id: 27, name: 'Heatmap' },
+  { id: 28, name: 'Lava Lamp' },
+  { id: 29, name: 'Disco' },
+  { id: 30, name: 'Screen Mirror' },
+  { id: 31, name: 'Audio Pulse' },
+  { id: 32, name: 'Temp Alert' },
+  { id: 33, name: 'Lights Off' },
+]
+
+export interface FeaturedEffect {
+  id: number
+  label: string
+  gradient: string
+  dynamic?: 'flow' | 'solid'
+}
+
+export const FEATURED_EFFECTS: FeaturedEffect[] = [
+  {
+    id: 0,
+    label: 'Rainbow',
+    gradient: 'linear-gradient(90deg, #ff3b3b, #ffae00, #3dff6e, #00e5ff, #8b5cf6, #ff3bc2)',
+  },
+  {
+    id: 1,
+    label: 'Color Flow',
+    gradient: 'linear-gradient(90deg, #10b981, #06b6d4)',
+    dynamic: 'flow',
+  },
+  {
+    id: 2,
+    label: 'Solid',
+    gradient: '#10b981',
+    dynamic: 'solid',
+  },
+  {
+    id: 4,
+    label: 'Breathing',
+    gradient: 'linear-gradient(90deg, #052e1e, #10b981, #6ee7b7, #10b981, #052e1e)',
+    dynamic: 'solid',
+  },
+  {
+    id: 6,
+    label: 'Cyberpunk',
+    gradient: 'linear-gradient(90deg, #00f0ff, #d946ef, #ff2a85)',
+  },
+  {
+    id: 10,
+    label: 'Aurora',
+    gradient: 'linear-gradient(90deg, #00ff7f, #00d2d3, #6366f1)',
+  },
+  {
+    id: 11,
+    label: 'Fire',
+    gradient: 'linear-gradient(90deg, #7f1d1d, #ef4444, #f97316, #facc15)',
+  },
+  {
+    id: 8,
+    label: 'Ocean',
+    gradient: 'linear-gradient(90deg, #1e3a8a, #0284c7, #22d3ee)',
+  },
+]
+
+export interface QuickPalette {
+  name: string
+  hexes: string[]
+}
+
+export const QUICK_PALETTES: QuickPalette[] = [
+  { name: 'Neon Green', hexes: ['#00ff66', '#00d9ff', '#052e1a'] },
+  { name: 'Cyberpunk', hexes: ['#00f0ff', '#e81cff', '#ff2a55'] },
+  { name: 'Ocean Ice', hexes: ['#0066ff', '#00e5ff', '#a5f3fc'] },
+  { name: 'Sunset', hexes: ['#ff5e00', '#ff2a70', '#ffbe0b'] },
 ]
 
 export function colorToHex(c: ColorRgba): string {
@@ -163,6 +228,19 @@ export function hexToColor(hex: string): ColorRgba {
     b: Number.isFinite(b) ? b : 0,
     a: 1,
   }
+}
+
+export function zoneGradient(zone: ZoneConfig): string {
+  const count = Math.max(2, Math.min(6, zone.palette.count))
+  const cols = zone.palette.colors.slice(0, count).map(colorToHex)
+  if (zone.effect === 0) {
+    return 'linear-gradient(90deg, #ff3b3b, #ffae00, #3dff6e, #00e5ff, #8b5cf6, #ff3bc2)'
+  }
+  if (zone.effect === 2) {
+    return cols[0] ?? '#10b981'
+  }
+  if (cols.length < 2) return cols[0] ?? '#10b981'
+  return `linear-gradient(90deg, ${cols.join(', ')})`
 }
 
 export function rgbTupleToCss([r, g, b]: [number, number, number], alpha = 1): string {

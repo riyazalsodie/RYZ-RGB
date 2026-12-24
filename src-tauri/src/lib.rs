@@ -63,6 +63,7 @@ struct Backend {
     state: Arc<Mutex<AppState>>,
     mb_hw: Arc<Mutex<MsiHardwareEngine>>,
     gpu_hw: Arc<Mutex<MsiGpuHardwareEngine>>,
+    gpu_target: Arc<Mutex<(u8, u8, u8, i32)>>,
     preview: Arc<Mutex<PreviewFrame>>,
     gpu_info: GpuTelemetryInfo,
     config_path: PathBuf,
@@ -70,6 +71,7 @@ struct Backend {
     stop_flag: Arc<AtomicBool>,
     quitting: Arc<AtomicBool>,
     worker: Mutex<Option<JoinHandle<()>>>,
+    gpu_worker: Mutex<Option<JoinHandle<()>>>,
 }
 
 fn build_telemetry(backend: &Backend) -> TelemetryStatus {
@@ -219,6 +221,9 @@ fn shutdown_and_blackout(backend: &Backend) {
     backend.stop_flag.store(true, Ordering::SeqCst);
 
     if let Some(handle) = backend.worker.lock().unwrap().take() {
+        let _ = handle.join();
+    }
+    if let Some(handle) = backend.gpu_worker.lock().unwrap().take() {
         let _ = handle.join();
     }
 
@@ -470,18 +475,80 @@ fn show_main_window(app: &AppHandle) {
     }
 }
 
+fn apply_rounded_corners(window: &tauri::WebviewWindow) {
+    #[cfg(windows)]
+    {
+        use std::ffi::c_void;
+        use windows_sys::Win32::Graphics::Dwm::{
+            DwmSetWindowAttribute, DWMWCP_ROUND, DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE,
+        };
+        if let Ok(hwnd) = window.hwnd() {
+            let hwnd_raw = hwnd.0 as windows_sys::Win32::Foundation::HWND;
+            let corner_pref: i32 = DWMWCP_ROUND;
+            // COLORREF BGR: #1B3D24 subtle dark emerald border
+            let border_color: u32 = 0x0024_3D1B;
+            unsafe {
+                let _ = DwmSetWindowAttribute(
+                    hwnd_raw,
+                    DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+                    &corner_pref as *const i32 as *const c_void,
+                    std::mem::size_of::<i32>() as u32,
+                );
+                let _ = DwmSetWindowAttribute(
+                    hwnd_raw,
+                    DWMWA_BORDER_COLOR as u32,
+                    &border_color as *const u32 as *const c_void,
+                    std::mem::size_of::<u32>() as u32,
+                );
+            }
+        }
+    }
+}
+
+struct TimerPeriodGuard;
+
+impl TimerPeriodGuard {
+    fn new() -> Self {
+        #[cfg(windows)]
+        unsafe {
+            windows_sys::Win32::Media::timeBeginPeriod(1);
+        }
+        Self
+    }
+}
+
+impl Drop for TimerPeriodGuard {
+    fn drop(&mut self) {
+        #[cfg(windows)]
+        unsafe {
+            windows_sys::Win32::Media::timeEndPeriod(1);
+        }
+    }
+}
+
+fn spawn_gpu_worker(backend: Arc<Backend>) -> JoinHandle<()> {
+    thread::spawn(move || {
+        while !backend.stop_flag.load(Ordering::Relaxed) {
+            let (r, g, b, bright) = *backend.gpu_target.lock().unwrap();
+            if let Ok(mut gpu) = backend.gpu_hw.lock() {
+                gpu.stream_gpu_leds(r, g, b, bright, false);
+            }
+            thread::sleep(Duration::from_millis(33));
+        }
+    })
+}
+
 fn spawn_streaming_worker(backend: Arc<Backend>) -> JoinHandle<()> {
     thread::spawn(move || {
-        let mut last_frame = Instant::now();
-        let mut global_time = 0.0f32;
-        let mut last_send = Instant::now() - Duration::from_secs(1);
+        let _timer_guard = TimerPeriodGuard::new();
+        let mut last_tick = Instant::now();
+        let mut next_tick = Instant::now();
+        let mut phase_master = 0.0f32;
+        let mut phase_z1 = 0.0f32;
+        let mut phase_z2 = 0.0f32;
+        let mut phase_gpu = 0.0f32;
 
         while !backend.stop_flag.load(Ordering::Relaxed) {
-            let now = Instant::now();
-            let dt = now.duration_since(last_frame).as_secs_f32().clamp(0.0001, 0.25);
-            last_frame = now;
-            global_time += dt;
-
             let (master_power, sync_all, gpu_indep, master_z, z1, z2, gpu_z, target_fps, auto_heal) = {
                 let s = backend.state.lock().unwrap();
                 (
@@ -498,131 +565,154 @@ fn spawn_streaming_worker(backend: Arc<Backend>) -> JoinHandle<()> {
             };
 
             let effective_fps = match target_fps {
-                33 | 0 => 30,
+                33 | 0 => 30u32,
                 fps => fps.clamp(10, 60),
             };
-            // Enforce a 16ms hardware floor (~60 FPS max) so the USB 1.1 HID MCU is never saturated.
-            let interval = Duration::from_millis((1000 / effective_fps).max(16) as u64);
+            // True 60 FPS (16.67ms) for Smooth/60/100 FPS; 33.33ms for 30 FPS Eco.
+            let interval = Duration::from_micros((1_000_000 / effective_fps).max(16_667) as u64);
 
-            if last_send.elapsed() >= interval {
-                let tick_dt = last_send.elapsed().as_secs_f32().max(0.001);
-                let live_fps = (1.0 / tick_dt).clamp(0.0, 240.0);
-                backend
-                    .live_fps_x10
-                    .store((live_fps * 10.0).round() as u32, Ordering::Relaxed);
-
-                let active_mb_bright = if master_power {
-                    if sync_all {
-                        master_z.brightness
-                    } else {
-                        z1.brightness.max(z2.brightness)
-                    }
-                } else {
-                    0
-                };
-                let active_gpu_bright = if master_power {
-                    if gpu_indep {
-                        gpu_z.brightness
-                    } else {
-                        active_mb_bright
-                    }
-                } else {
-                    0
-                };
-
-                let (buf1, avg_r1, avg_g1, avg_b1);
-                let buf2;
-                let (buf_gpu, avg_rgpu, avg_ggpu, avg_bgpu);
-                let active_angle;
-                let active_dir;
-
-                if sync_all {
-                    let r1 = generate_led_buffer(&master_z, master_power, global_time, 0.0);
-                    let r2 = generate_led_buffer(&master_z, master_power, global_time, 0.5);
-                    let mut gpu_cfg = master_z.clone();
-                    if gpu_indep {
-                        gpu_cfg.brightness = gpu_z.brightness;
-                    }
-                    let rg = generate_led_buffer(&gpu_cfg, master_power, global_time, 0.25);
-                    buf1 = r1.0;
-                    avg_r1 = r1.1;
-                    avg_g1 = r1.2;
-                    avg_b1 = r1.3;
-                    buf2 = r2.0;
-                    buf_gpu = rg.0;
-                    avg_rgpu = rg.1;
-                    avg_ggpu = rg.2;
-                    avg_bgpu = rg.3;
-                    active_angle = master_z.angle_degrees;
-                    active_dir = master_z.direction;
-                } else {
-                    let r1 = generate_led_buffer(&z1, master_power, global_time, 0.0);
-                    let r2 = generate_led_buffer(&z2, master_power, global_time, 0.5);
-                    let rg = generate_led_buffer(&gpu_z, master_power, global_time, 0.25);
-                    buf1 = r1.0;
-                    avg_r1 = r1.1;
-                    avg_g1 = r1.2;
-                    avg_b1 = r1.3;
-                    buf2 = r2.0;
-                    buf_gpu = rg.0;
-                    avg_rgpu = rg.1;
-                    avg_ggpu = rg.2;
-                    avg_bgpu = rg.3;
-                    active_angle = z1.angle_degrees;
-                    active_dir = z1.direction;
-                }
-
-                // Stream to MSI Motherboard HID Controller
-                if let Ok(mut mb) = backend.mb_hw.lock() {
-                    mb.stream_spatial_leds(
-                        &buf1,
-                        &buf2,
-                        avg_r1,
-                        avg_g1,
-                        avg_b1,
-                        active_mb_bright,
-                        auto_heal,
-                        false,
-                    );
-                }
-
-                // Stream to MSI GPU NVAPI I2C Controller
-                if let Ok(mut gpu) = backend.gpu_hw.lock() {
-                    gpu.stream_gpu_leds(avg_rgpu, avg_ggpu, avg_bgpu, active_gpu_bright, false);
-                }
-
-                // Update live chassis preview snapshot
-                if let Ok(mut preview) = backend.preview.lock() {
-                    preview.fan1.clear();
-                    preview.fan2.clear();
-                    for s in 0..12 {
-                        let i = s * 3;
-                        preview.fan1.push([buf1[i], buf1[i + 1], buf1[i + 2]]);
-                        preview.fan2.push([buf2[i], buf2[i + 1], buf2[i + 2]]);
-                    }
-                    preview.strip.clear();
-                    for seg in 0..24 {
-                        let seg_idx = if active_dir == 0 { seg } else { 23 - seg };
-                        let led_idx = (seg_idx * 5) % 120;
-                        let i = led_idx * 3;
-                        preview.strip.push([buf1[i], buf1[i + 1], buf1[i + 2]]);
-                    }
-                    preview.gpu_rgb = if master_power && buf_gpu.len() >= 3 {
-                        [buf_gpu[0], buf_gpu[1], buf_gpu[2]]
-                    } else {
-                        [0, 0, 0]
-                    };
-                    preview.angle_degrees = active_angle;
-                    preview.direction = active_dir;
-                    preview.active_gpu_brightness = active_gpu_bright;
-                    preview.gpu_independent_brightness = gpu_indep;
-                    preview.master_power = master_power;
-                }
-                // Stamp after blocking HID/NVAPI I/O completes to prevent zero-gap USB bursts.
-                last_send = Instant::now();
+            let now = Instant::now();
+            if now < next_tick {
+                thread::sleep(next_tick - now);
+                continue;
             }
 
-            thread::sleep(Duration::from_millis(4));
+            let tick_now = Instant::now();
+            let dt = tick_now.duration_since(last_tick).as_secs_f32().clamp(0.0001, 0.25);
+            last_tick = tick_now;
+            let live_fps = (1.0 / dt).clamp(0.0, 240.0);
+            backend
+                .live_fps_x10
+                .store((live_fps * 10.0).round() as u32, Ordering::Relaxed);
+
+            // Phase-continuous speed integration prevents jumps when dragging the Speed slider.
+            phase_master = (phase_master + dt * master_z.speed.max(0.05)).rem_euclid(10_000.0);
+            phase_z1 = (phase_z1 + dt * z1.speed.max(0.05)).rem_euclid(10_000.0);
+            phase_z2 = (phase_z2 + dt * z2.speed.max(0.05)).rem_euclid(10_000.0);
+            phase_gpu = (phase_gpu + dt * gpu_z.speed.max(0.05)).rem_euclid(10_000.0);
+
+            let active_mb_bright = if master_power {
+                if sync_all {
+                    master_z.brightness
+                } else {
+                    z1.brightness.max(z2.brightness)
+                }
+            } else {
+                0
+            };
+            let active_gpu_bright = if master_power {
+                if gpu_indep {
+                    gpu_z.brightness
+                } else {
+                    active_mb_bright
+                }
+            } else {
+                0
+            };
+
+            let (buf1, avg_r1, avg_g1, avg_b1);
+            let buf2;
+            let (buf_gpu, avg_rgpu, avg_ggpu, avg_bgpu);
+            let active_angle;
+            let active_dir;
+
+            if sync_all {
+                let mut m_cfg = master_z.clone();
+                m_cfg.speed = 1.0;
+                let r1 = generate_led_buffer(&m_cfg, master_power, phase_master, 0.0);
+                let r2 = generate_led_buffer(&m_cfg, master_power, phase_master, 0.5);
+                let mut g_cfg = m_cfg;
+                if gpu_indep {
+                    g_cfg.brightness = gpu_z.brightness;
+                }
+                let rg = generate_led_buffer(&g_cfg, master_power, phase_master, 0.25);
+                buf1 = r1.0;
+                avg_r1 = r1.1;
+                avg_g1 = r1.2;
+                avg_b1 = r1.3;
+                buf2 = r2.0;
+                buf_gpu = rg.0;
+                avg_rgpu = rg.1;
+                avg_ggpu = rg.2;
+                avg_bgpu = rg.3;
+                active_angle = master_z.angle_degrees;
+                active_dir = master_z.direction;
+            } else {
+                let mut c1 = z1.clone();
+                c1.speed = 1.0;
+                let mut c2 = z2.clone();
+                c2.speed = 1.0;
+                let mut cg = gpu_z.clone();
+                cg.speed = 1.0;
+                let r1 = generate_led_buffer(&c1, master_power, phase_z1, 0.0);
+                let r2 = generate_led_buffer(&c2, master_power, phase_z2, 0.5);
+                let rg = generate_led_buffer(&cg, master_power, phase_gpu, 0.25);
+                buf1 = r1.0;
+                avg_r1 = r1.1;
+                avg_g1 = r1.2;
+                avg_b1 = r1.3;
+                buf2 = r2.0;
+                buf_gpu = rg.0;
+                avg_rgpu = rg.1;
+                avg_ggpu = rg.2;
+                avg_bgpu = rg.3;
+                active_angle = z1.angle_degrees;
+                active_dir = z1.direction;
+            }
+
+            // Stream to MSI Motherboard HID Controller (never stalled by NVAPI I2C)
+            if let Ok(mut mb) = backend.mb_hw.lock() {
+                mb.stream_spatial_leds(
+                    &buf1,
+                    &buf2,
+                    avg_r1,
+                    avg_g1,
+                    avg_b1,
+                    active_mb_bright,
+                    auto_heal,
+                    false,
+                );
+            }
+
+            // Publish latest GPU color to the decoupled GPU I2C worker thread.
+            if let Ok(mut target) = backend.gpu_target.lock() {
+                *target = (avg_rgpu, avg_ggpu, avg_bgpu, active_gpu_bright);
+            }
+
+            // Update live chassis preview snapshot
+            if let Ok(mut preview) = backend.preview.lock() {
+                preview.fan1.clear();
+                preview.fan2.clear();
+                for s in 0..12 {
+                    let i = s * 3;
+                    preview.fan1.push([buf1[i], buf1[i + 1], buf1[i + 2]]);
+                    preview.fan2.push([buf2[i], buf2[i + 1], buf2[i + 2]]);
+                }
+                preview.strip.clear();
+                for seg in 0..24 {
+                    let seg_idx = if active_dir == 0 { seg } else { 23 - seg };
+                    let led_idx = (seg_idx * 5) % 120;
+                    let i = led_idx * 3;
+                    preview.strip.push([buf1[i], buf1[i + 1], buf1[i + 2]]);
+                }
+                preview.gpu_rgb = if master_power && buf_gpu.len() >= 3 {
+                    [buf_gpu[0], buf_gpu[1], buf_gpu[2]]
+                } else {
+                    [0, 0, 0]
+                };
+                preview.angle_degrees = active_angle;
+                preview.direction = active_dir;
+                preview.active_gpu_brightness = active_gpu_bright;
+                preview.gpu_independent_brightness = gpu_indep;
+                preview.master_power = master_power;
+            }
+
+            // Advance deadline cleanly; snap forward after sleep/wake so we never burst.
+            next_tick += interval;
+            let after_io = Instant::now();
+            if after_io > next_tick + interval {
+                next_tick = after_io + interval;
+            }
         }
     })
 }
@@ -647,6 +737,7 @@ pub fn run() {
         state: Arc::new(Mutex::new(initial_state)),
         mb_hw: Arc::new(Mutex::new(MsiHardwareEngine::new())),
         gpu_hw: Arc::new(Mutex::new(MsiGpuHardwareEngine::new())),
+        gpu_target: Arc::new(Mutex::new((0, 0, 0, 0))),
         preview: Arc::new(Mutex::new(PreviewFrame::default())),
         gpu_info,
         config_path,
@@ -654,10 +745,13 @@ pub fn run() {
         stop_flag: Arc::new(AtomicBool::new(false)),
         quitting: Arc::new(AtomicBool::new(false)),
         worker: Mutex::new(None),
+        gpu_worker: Mutex::new(None),
     });
 
     let worker_handle = spawn_streaming_worker(Arc::clone(&backend));
     *backend.worker.lock().unwrap() = Some(worker_handle);
+    let gpu_handle = spawn_gpu_worker(Arc::clone(&backend));
+    *backend.gpu_worker.lock().unwrap() = Some(gpu_handle);
 
     let backend_setup = Arc::clone(&backend);
     let backend_close = Arc::clone(&backend);
@@ -678,8 +772,9 @@ pub fn run() {
             }
         })
         .setup(move |app| {
-            if start_minimized {
-                if let Some(win) = app.get_webview_window("main") {
+            if let Some(win) = app.get_webview_window("main") {
+                apply_rounded_corners(&win);
+                if start_minimized {
                     let _ = win.hide();
                 }
             }

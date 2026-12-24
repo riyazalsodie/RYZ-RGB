@@ -233,11 +233,16 @@ pub fn generate_led_buffer(
                 let wave = ((t * speed * 2.0 * dir_sign + ring_frac * 6.28 + spatial_offset).sin() + 1.0) * 0.5;
                 lerp_rgb(col(1), col(0), wave)
             }
-            // 07. Cyberpunk Neon (Cyan/Magenta)
-            6 => {
-                let wave = ((t * speed * 3.5 * dir_sign + ring_frac * 6.28 + spatial_offset).sin() + 1.0) * 0.5;
-                lerp_rgb(col(1), col(0), wave)
-            }
+            // 07. Cyberpunk Neon (Electric Cyan / Magenta / Hot Pink / Cyber Blue)
+            6 => sample_stops(
+                &[
+                    (0.0, 0.94, 1.0),  // Electric Cyan
+                    (0.85, 0.12, 1.0), // Neon Magenta
+                    (1.0, 0.16, 0.52), // Hot Pink
+                    (0.10, 0.45, 1.0), // Cyber Blue
+                ],
+                u,
+            ),
             // 08. Matrix Digital Rain (Terminal)
             7 => {
                 let pulse = (t * speed * 3.0 * dir_sign + ring_frac * 4.0).rem_euclid(1.0);
@@ -462,5 +467,19 @@ mod tests {
         let (buf_a, _, _, _) = generate_led_buffer(&z, true, 0.0, 0.0);
         let (buf_b, _, _, _) = generate_led_buffer(&z, true, 0.5, 0.0);
         assert_ne!(buf_a, buf_b);
+    }
+
+    #[test]
+    fn cyberpunk_effect_uses_neon_cyan_magenta_not_user_palette() {
+        let mut z = ZoneConfig::default();
+        z.effect = 6;
+        z.brightness = 100;
+        // Simulate green + black user palette (as in ryzrgb_config.ini)
+        z.palette.count = 2;
+        z.palette.colors[0] = ColorRgba::new(0.0, 1.0, 0.0, 1.0);
+        z.palette.colors[1] = ColorRgba::new(0.0, 0.0, 0.0, 1.0);
+        let (buf, _avg_r, _avg_g, avg_b) = generate_led_buffer(&z, true, 0.0, 0.0);
+        assert!(avg_b > 120, "expected strong blue/cyan/magenta output, got avg_b={avg_b}");
+        assert!(buf.chunks_exact(3).any(|px| px[0] > 150 && px[2] > 150), "expected magenta/pink pixels");
     }
 }

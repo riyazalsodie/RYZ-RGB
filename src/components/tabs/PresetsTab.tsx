@@ -1,10 +1,9 @@
 import { useState } from 'react'
-import { BookmarkPlus, Check, Trash2 } from 'lucide-react'
-import { Badge } from '@/components/ui/badge'
+import { Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
-import { colorToHex, EFFECTS, type CustomProfile } from '@/types/ryzrgb'
+import { EFFECTS, zoneGradient, type CustomProfile } from '@/types/ryzrgb'
 
 interface PresetsTabProps {
   profiles: CustomProfile[]
@@ -19,119 +18,102 @@ export function PresetsTab({
   onApplyProfile,
   onDeleteProfile,
 }: PresetsTabProps) {
-  const [name, setName] = useState('Cyberpunk Drift')
+  const [name, setName] = useState('')
 
   const handleSave = () => {
     const trimmed = name.trim()
     if (!trimmed) return
     onSaveProfile(trimmed)
+    setName('')
   }
 
   return (
     <div className="flex flex-col gap-4">
-      <h2 className="text-xs font-bold tracking-[0.12em] uppercase text-emerald-400">
-        Custom Presets & Effect Profiles
-      </h2>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-lg font-semibold text-foreground">Presets</h2>
+        <span className="text-xs text-muted-foreground">{profiles.length} saved</span>
+      </div>
 
-      {/* Save new profile */}
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-[11px]">Save Current Active Effect</CardTitle>
-        </CardHeader>
-        <CardContent className="flex items-center gap-3 flex-wrap sm:flex-nowrap">
+      {/* Save bar */}
+      <Card className="rounded-xl border-border/80">
+        <CardContent className="p-3.5 flex items-center gap-2.5 flex-wrap sm:flex-nowrap">
           <Input
             value={name}
             onChange={(e) => setName(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') handleSave()
             }}
-            placeholder="Profile name..."
-            className="max-w-sm"
+            placeholder="Name your preset..."
+            className="h-9 rounded-lg bg-[#070b09] text-sm"
           />
-          <Button onClick={handleSave} className="shrink-0">
-            <BookmarkPlus className="size-3.5" />
-            SAVE AS NEW PRESET
+          <Button
+            onClick={handleSave}
+            disabled={!name.trim()}
+            className="h-9 rounded-lg px-4 shrink-0"
+          >
+            <Plus className="size-4" />
+            Save Current Look
           </Button>
         </CardContent>
       </Card>
 
-      {/* Saved profiles list */}
-      <div className="flex items-center justify-between px-0.5">
-        <span className="text-[11px] font-medium text-emerald-400/90">
-          Saved Profiles Registry ({profiles.length} Profiles)
-        </span>
-      </div>
-
-      <div className="flex flex-col gap-2.5">
-        {profiles.length === 0 ? (
-          <Card>
-            <CardContent className="py-8 text-center text-xs text-muted-foreground">
-              No saved profiles yet. Save your active lighting setup above.
-            </CardContent>
-          </Card>
-        ) : (
-          profiles.map((prof, idx) => {
+      {/* Preset grid */}
+      {profiles.length === 0 ? (
+        <Card className="rounded-xl border-border/80">
+          <CardContent className="py-12 text-center text-sm text-muted-foreground">
+            No presets yet. Name your current look above and click Save.
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          {profiles.map((prof, idx) => {
             const effName =
-              EFFECTS.find((e) => e.id === prof.zone.effect)?.name ?? `Effect #${prof.zone.effect}`
-            const count = Math.max(2, Math.min(6, prof.zone.palette.count))
+              EFFECTS.find((e) => e.id === prof.zone.effect)?.name ?? 'Custom'
             return (
-              <Card key={`${prof.name}-${idx}`} className="hover:border-emerald-500/40 transition-colors">
-                <CardContent className="py-3 px-4 flex items-center justify-between gap-4 flex-wrap">
-                  <div className="flex flex-col gap-1.5 min-w-0 flex-1">
-                    <div className="flex items-center gap-2.5 flex-wrap">
-                      <span className="text-sm font-semibold text-foreground">{prof.name}</span>
-                      <Badge variant="secondary" className="text-[10px]">
-                        {prof.zone.brightness}%
-                      </Badge>
-                      <Badge variant="secondary" className="text-[10px]">
-                        {prof.zone.speed.toFixed(1)}x
-                      </Badge>
-                      <Badge variant="secondary" className="text-[10px]">
-                        {prof.zone.ledsPerFan} LEDs
-                      </Badge>
-                    </div>
-                    <div className="flex items-center gap-3 flex-wrap">
-                      <span className="text-[11px] text-muted-foreground truncate max-w-[360px]">
-                        {effName}
-                      </span>
-                      <div className="flex items-center gap-1.5">
-                        {Array.from({ length: count }, (_, c) => {
-                          const col = prof.zone.palette.colors[c]
-                          if (!col) return null
-                          const hex = colorToHex(col)
-                          return (
-                            <span
-                              key={c}
-                              title={hex}
-                              className="size-3 rounded-full border border-white/20"
-                              style={{ backgroundColor: hex }}
-                            />
-                          )
-                        })}
-                      </div>
-                    </div>
+              <Card
+                key={`${prof.name}-${idx}`}
+                className="rounded-xl border-border/80 overflow-hidden hover:border-emerald-500/45 hover:-translate-y-0.5 hover:shadow-[0_8px_24px_rgba(0,0,0,0.45)] transition-all duration-200 ease-out"
+              >
+                <div
+                  className="h-2.5 w-full"
+                  style={{ background: zoneGradient(prof.zone) }}
+                />
+                <CardContent className="p-4 flex items-center justify-between gap-3">
+                  <div className="flex flex-col gap-0.5 min-w-0">
+                    <span className="text-[14px] font-semibold text-foreground truncate">
+                      {prof.name}
+                    </span>
+                    <span className="text-xs text-muted-foreground truncate">
+                      {effName} •{' '}
+                      <span className="font-mono">{prof.zone.brightness}%</span> •{' '}
+                      <span className="font-mono">{prof.zone.speed.toFixed(1)}x</span>
+                    </span>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
-                    <Button size="sm" onClick={() => onApplyProfile(idx)}>
-                      <Check className="size-3.5" />
-                      APPLY
-                    </Button>
+                  <div className="flex items-center gap-1.5 shrink-0">
                     <Button
                       size="sm"
-                      variant="destructive"
+                      className="rounded-lg px-3.5"
+                      onClick={() => onApplyProfile(idx)}
+                    >
+                      Apply
+                    </Button>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      title="Delete preset"
+                      className="size-8 text-zinc-500 hover:bg-red-500/15 hover:text-red-400"
                       onClick={() => onDeleteProfile(idx)}
                     >
                       <Trash2 className="size-3.5" />
-                      DELETE
                     </Button>
                   </div>
                 </CardContent>
               </Card>
             )
-          })
-        )}
-      </div>
+          })}
+        </div>
+      )}
     </div>
   )
 }

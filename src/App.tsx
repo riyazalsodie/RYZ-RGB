@@ -6,7 +6,6 @@ import { ChassisPreviewTab } from '@/components/tabs/ChassisPreviewTab'
 import { LightingStudioTab } from '@/components/tabs/LightingStudioTab'
 import { PresetsTab } from '@/components/tabs/PresetsTab'
 import { SettingsTab } from '@/components/tabs/SettingsTab'
-import { TelemetryTab } from '@/components/tabs/TelemetryTab'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { TooltipProvider } from '@/components/ui/tooltip'
@@ -23,7 +22,7 @@ import {
 } from '@/types/ryzrgb'
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<NavTab>('studio')
+  const [activeTab, setActiveTab] = useState<NavTab>('lighting')
   const [appState, setAppState] = useState<AppState>(() => defaultAppState())
   const [telemetry, setTelemetry] = useState<TelemetryStatus>(() => defaultTelemetry())
   const [configPath, setConfigPath] = useState<string>('ryzrgb_config.ini')
@@ -37,10 +36,9 @@ export default function App() {
     }
     bannerTimerRef.current = window.setTimeout(() => {
       setBanner(null)
-    }, 3800)
+    }, 3200)
   }, [])
 
-  // Initial full state hydration
   useEffect(() => {
     let mounted = true
     const init = async () => {
@@ -58,7 +56,6 @@ export default function App() {
     }
   }, [])
 
-  // 1 Hz live telemetry polling
   useEffect(() => {
     let mounted = true
     const id = window.setInterval(async () => {
@@ -80,7 +77,6 @@ export default function App() {
     const next = !appState.masterPower
     setAppState((prev) => ({ ...prev, masterPower: next }))
     void ryzApi.setMasterPower(next)
-    showBanner(next ? 'Master lighting power enabled.' : 'Master lighting muted (blackout).')
   }
 
   const handleToggleSyncAll = (syncAll: boolean) => {
@@ -125,25 +121,25 @@ export default function App() {
     const profiles = await ryzApi.saveProfile(name)
     if (profiles) {
       setAppState((prev) => ({ ...prev, profiles }))
-      showBanner(`Profile "${name}" saved and persisted to ryzrgb_config.ini.`)
+      showBanner(`Saved preset "${name}".`)
     }
   }
 
   const handleApplyProfile = async (index: number) => {
-    const name = appState.profiles[index]?.name ?? 'Profile'
+    const name = appState.profiles[index]?.name ?? 'Preset'
     const updated = await ryzApi.applyProfile(index)
     if (updated) {
       setAppState(updated)
-      showBanner(`Profile "${name}" applied.`)
+      showBanner(`Applied "${name}".`)
     }
   }
 
   const handleDeleteProfile = async (index: number) => {
-    const name = appState.profiles[index]?.name ?? 'Profile'
+    const name = appState.profiles[index]?.name ?? 'Preset'
     const profiles = await ryzApi.deleteProfile(index)
     if (profiles) {
       setAppState((prev) => ({ ...prev, profiles }))
-      showBanner(`Profile "${name}" deleted.`)
+      showBanner(`Deleted "${name}".`)
     }
   }
 
@@ -157,35 +153,27 @@ export default function App() {
 
   const handleSaveConfig = async () => {
     const ok = await ryzApi.saveConfig()
-    showBanner(ok ? 'Configuration saved to ryzrgb_config.ini.' : 'Failed to save configuration.')
+    showBanner(ok ? 'Settings saved.' : 'Could not save settings.')
   }
 
   const handleReloadConfig = async () => {
     const updated = await ryzApi.reloadConfig()
     if (updated) {
       setAppState(updated)
-      showBanner('Configuration reloaded from ryzrgb_config.ini.')
+      showBanner('Settings reloaded.')
     } else {
-      showBanner('Could not reload ryzrgb_config.ini.')
+      showBanner('Could not reload settings.')
     }
   }
 
   const handleResyncMb = async () => {
     const ok = await ryzApi.resyncMbHardware()
-    showBanner(
-      ok
-        ? 'Motherboard HID controller re-synchronized.'
-        : 'Motherboard HID controller not found (VID:1462 PID:7C95).',
-    )
+    showBanner(ok ? 'PC lights reconnected.' : 'PC lights controller not found.')
   }
 
   const handleWakeGpu = async () => {
     const ok = await ryzApi.wakeGpuHardware()
-    showBanner(
-      ok
-        ? 'Dispatched Hardware Wake Sequence to GPU RGB MCU!'
-        : 'NVAPI GPU RGB controller unavailable or unsupported.',
-    )
+    showBanner(ok ? 'GPU lights woken up.' : 'GPU lights unavailable.')
   }
 
   const handleStopConflicts = async () => {
@@ -193,16 +181,16 @@ export default function App() {
     const next = await ryzApi.getTelemetry()
     if (next) setTelemetry(next)
     if (stopped !== null && stopped > 0) {
-      showBanner(`Stopped ${stopped} conflicting RGB process(es) and re-synced hardware.`)
+      showBanner('Closed conflicting RGB app and re-synced your lights.')
     } else {
-      showBanner('No conflicting RGB processes could be terminated.')
+      showBanner('Could not close the conflicting app.')
     }
   }
 
   return (
     <TooltipProvider>
-      <div className="h-screen w-screen flex flex-col overflow-hidden bg-black text-foreground border border-emerald-500/35">
-        <Titlebar telemetry={telemetry} />
+      <div className="h-screen w-screen flex flex-col overflow-hidden bg-background text-foreground border border-border/50">
+        <Titlebar />
 
         <div className="flex flex-1 min-h-0 overflow-hidden">
           <Sidebar
@@ -210,93 +198,86 @@ export default function App() {
             onTabChange={setActiveTab}
             masterPower={appState.masterPower}
             onTogglePower={handleTogglePower}
-            onSaveConfig={() => void handleSaveConfig()}
             telemetry={telemetry}
           />
 
-          <main className="flex-1 min-w-0 min-h-0 bg-[#010302]">
+          <main className="flex-1 min-w-0 min-h-0 bg-background">
             <ScrollArea className="h-full w-full">
-              <div className="p-4 flex flex-col gap-3 max-w-[1100px]">
+              <div className="p-5 flex flex-col gap-4 max-w-[960px]">
                 {!isTauriEnv() && (
-                  <div className="flex items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
-                    <Info className="size-3.5 shrink-0" />
-                    Running in browser preview mode — hardware controls require the desktop app.
+                  <div className="flex items-center gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
+                    <Info className="size-4 shrink-0" />
+                    Preview mode — open the desktop app to control your real lights.
                   </div>
                 )}
 
                 {telemetry.conflictingProcesses.length > 0 && (
-                  <div className="flex items-center justify-between gap-3 flex-wrap rounded-md border border-amber-500/50 bg-amber-500/12 px-3 py-2 text-xs text-amber-200">
-                    <div className="flex items-center gap-2 min-w-0">
+                  <div className="animate-toast-in flex items-center justify-between gap-3 flex-wrap rounded-xl border border-amber-500/45 bg-amber-500/12 px-4 py-2.5 text-xs text-amber-100">
+                    <div className="flex items-center gap-2.5 min-w-0">
                       <AlertTriangle className="size-4 shrink-0 text-amber-400" />
-                      <span className="truncate">
-                        Conflicting RGB app(s) detected (causes flickering):{' '}
-                        <strong className="font-semibold text-amber-100">
-                          {Array.from(
-                            new Set(telemetry.conflictingProcesses.map((p) => p.name)),
-                          ).join(', ')}
-                        </strong>{' '}
-                        ({telemetry.conflictingProcesses.length})
+                      <span>
+                        Another RGB app is running and may cause flickering (
+                        {Array.from(
+                          new Set(telemetry.conflictingProcesses.map((p) => p.name)),
+                        ).join(', ')}
+                        ).
                       </span>
                     </div>
                     <Button
-                      size="xs"
+                      size="sm"
                       variant="outline"
-                      className="border-amber-400/50 bg-amber-500/15 text-amber-100 hover:bg-amber-500/30 hover:text-white"
+                      className="border-amber-400/50 bg-amber-500/20 text-amber-100 hover:bg-amber-500/35 hover:text-white rounded-lg"
                       onClick={() => void handleStopConflicts()}
                     >
-                      Stop Conflicting Apps & Re-sync
+                      Fix Now
                     </Button>
                   </div>
                 )}
 
                 {banner && (
-                  <div className="flex items-center gap-2 rounded-md border border-emerald-500/45 bg-emerald-500/15 px-3 py-2 text-xs text-emerald-200 shadow-sm">
+                  <div className="animate-toast-in flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/12 px-3.5 py-2 text-xs text-emerald-200">
                     <CheckCircle2 className="size-3.5 shrink-0 text-emerald-400" />
                     {banner}
                   </div>
                 )}
 
-                {activeTab === 'studio' && (
-                  <LightingStudioTab
-                    appState={appState}
-                    telemetry={telemetry}
-                    onToggleSyncAll={handleToggleSyncAll}
-                    onUpdateZone={handleUpdateZone}
-                    onToggleGpuIndependent={handleToggleGpuIndependent}
-                    onChangeGpuBrightness={handleChangeGpuBrightness}
-                    onWakeGpu={() => void handleWakeGpu()}
-                  />
-                )}
+                <div key={activeTab} className="animate-tab-enter">
+                  {activeTab === 'lighting' && (
+                    <LightingStudioTab
+                      appState={appState}
+                      telemetry={telemetry}
+                      onToggleSyncAll={handleToggleSyncAll}
+                      onUpdateZone={handleUpdateZone}
+                      onToggleGpuIndependent={handleToggleGpuIndependent}
+                      onChangeGpuBrightness={handleChangeGpuBrightness}
+                      onSaveConfig={() => void handleSaveConfig()}
+                    />
+                  )}
 
-                {activeTab === 'chassis' && <ChassisPreviewTab telemetry={telemetry} />}
+                  {activeTab === 'presets' && (
+                    <PresetsTab
+                      profiles={appState.profiles}
+                      onSaveProfile={(name) => void handleSaveProfile(name)}
+                      onApplyProfile={(idx) => void handleApplyProfile(idx)}
+                      onDeleteProfile={(idx) => void handleDeleteProfile(idx)}
+                    />
+                  )}
 
-                {activeTab === 'presets' && (
-                  <PresetsTab
-                    profiles={appState.profiles}
-                    onSaveProfile={(name) => void handleSaveProfile(name)}
-                    onApplyProfile={(idx) => void handleApplyProfile(idx)}
-                    onDeleteProfile={(idx) => void handleDeleteProfile(idx)}
-                  />
-                )}
+                  {activeTab === 'preview' && <ChassisPreviewTab telemetry={telemetry} />}
 
-                {activeTab === 'settings' && (
-                  <SettingsTab
-                    settings={appState.settings}
-                    configPath={configPath}
-                    onUpdateSettings={(next) => void handleUpdateSettings(next)}
-                    onSaveConfig={() => void handleSaveConfig()}
-                    onReloadConfig={() => void handleReloadConfig()}
-                    onResyncMb={() => void handleResyncMb()}
-                  />
-                )}
-
-                {activeTab === 'telemetry' && (
-                  <TelemetryTab
-                    telemetry={telemetry}
-                    onResyncMb={() => void handleResyncMb()}
-                    onWakeGpu={() => void handleWakeGpu()}
-                  />
-                )}
+                  {activeTab === 'settings' && (
+                    <SettingsTab
+                      settings={appState.settings}
+                      telemetry={telemetry}
+                      configPath={configPath}
+                      onUpdateSettings={(next) => void handleUpdateSettings(next)}
+                      onSaveConfig={() => void handleSaveConfig()}
+                      onReloadConfig={() => void handleReloadConfig()}
+                      onResyncMb={() => void handleResyncMb()}
+                      onWakeGpu={() => void handleWakeGpu()}
+                    />
+                  )}
+                </div>
               </div>
             </ScrollArea>
           </main>
