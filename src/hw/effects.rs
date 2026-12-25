@@ -219,7 +219,7 @@ pub fn generate_led_buffer(
             2 => col(0),
             // 04. Color Shift Cycle
             3 => {
-                let shift = (t * speed * 0.25).rem_euclid(1.0);
+                let shift = (t * speed * 0.25 * dir_sign).rem_euclid(1.0);
                 hsv_to_rgb(shift * 360.0, 1.0, 1.0)
             }
             // 05. Breathing Pulse (Single)
@@ -254,7 +254,7 @@ pub fn generate_led_buffer(
             9 => sample_stops(&[(1.0, 0.42, 0.05), (1.0, 0.16, 0.35), (0.55, 0.08, 0.52), (1.0, 0.72, 0.15)], u),
             // 11. Northern Lights (Emerald Aurora)
             10 => {
-                let shimmer = 0.72 + 0.28 * (t * speed * 2.2 + ring_frac * 12.56 + fan_idx as f32).sin();
+                let shimmer = 0.72 + 0.28 * (t * speed * 2.2 * dir_sign + ring_frac * 12.56 + fan_idx as f32).sin();
                 let c = sample_stops(&[(0.0, 1.0, 0.48), (0.0, 0.82, 0.85), (0.38, 0.18, 0.95), (0.05, 0.75, 0.42)], u);
                 (c.0 * shimmer, c.1 * shimmer, c.2 * shimmer)
             }
@@ -270,7 +270,7 @@ pub fn generate_led_buffer(
             13 => sample_stops(&[(1.0, 0.12, 0.68), (0.0, 0.92, 1.0), (0.52, 0.10, 0.95), (1.0, 0.45, 0.22)], u),
             // 15. Solar Flare (Golden Crimson)
             14 => {
-                let flare = 0.75 + 0.25 * (t * speed * 5.0 + ring_frac * 6.28).sin().max(0.0);
+                let flare = 0.75 + 0.25 * (t * speed * 5.0 * dir_sign + ring_frac * 6.28).sin().max(0.0);
                 let c = sample_stops(&[(1.0, 0.82, 0.10), (1.0, 0.35, 0.0), (0.85, 0.05, 0.08)], u);
                 (c.0 * flare, c.1 * flare, c.2 * flare)
             }
@@ -283,7 +283,12 @@ pub fn generate_led_buffer(
             }
             // 17. Meteor Shower (Speed Cascade)
             16 => {
-                let tail = (1.0 - (u * 2.0).rem_euclid(1.0)).powf(3.2);
+                let m = (u * 2.0).rem_euclid(1.0);
+                let tail = if z.direction == 0 {
+                    (1.0 - m).powf(3.2)
+                } else {
+                    m.powf(3.2)
+                };
                 let head = col(0);
                 (head.0 * tail + (1.0 - head.0) * tail.powf(5.0), head.1 * tail + (1.0 - head.1) * tail.powf(5.0), head.2 * tail + (1.0 - head.2) * tail.powf(5.0))
             }
@@ -332,7 +337,7 @@ pub fn generate_led_buffer(
             25 => sample_stops(&[(0.55, 0.28, 0.02), (1.0, 0.74, 0.10), (1.0, 0.90, 0.45), (0.78, 0.45, 0.05)], u),
             // 27. Blood Moon (Eerie Crimson)
             26 => {
-                let pulse = 0.55 + 0.45 * (t * speed * 1.4 + ring_frac * 3.14).sin();
+                let pulse = 0.55 + 0.45 * (t * speed * 1.4 * dir_sign + ring_frac * 3.14).sin();
                 let c = lerp_rgb((0.28, 0.0, 0.02), (1.0, 0.04, 0.06), pulse);
                 c
             }
@@ -481,5 +486,23 @@ mod tests {
         let (buf, _avg_r, _avg_g, avg_b) = generate_led_buffer(&z, true, 0.0, 0.0);
         assert!(avg_b > 120, "expected strong blue/cyan/magenta output, got avg_b={avg_b}");
         assert!(buf.chunks_exact(3).any(|px| px[0] > 150 && px[2] > 150), "expected magenta/pink pixels");
+    }
+
+    #[test]
+    fn reverse_direction_inverts_wave_travel() {
+        let mut fwd = ZoneConfig::default();
+        fwd.effect = 0;
+        fwd.brightness = 80;
+        fwd.direction = 0;
+
+        let mut rev = fwd.clone();
+        rev.direction = 1;
+
+        let (buf_fwd, _, _, _) = generate_led_buffer(&fwd, true, 0.25, 0.0);
+        let (buf_rev, _, _, _) = generate_led_buffer(&rev, true, 0.25, 0.0);
+        let (buf_fwd_neg_t, _, _, _) = generate_led_buffer(&fwd, true, -0.25, 0.0);
+
+        assert_ne!(buf_fwd, buf_rev);
+        assert_eq!(buf_rev, buf_fwd_neg_t);
     }
 }

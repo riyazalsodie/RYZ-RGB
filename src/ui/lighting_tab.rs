@@ -226,6 +226,64 @@ pub fn render_lighting_tab(this: &RyzApp, cx: &mut Context<RyzApp>) -> impl Into
                                 c_rgb(CYAN),
                                 cx,
                             ))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap_3()
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_col()
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                                    .text_color(c_rgb(TEXT_PRIMARY))
+                                                    .child("Animation Direction"),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(c_rgb(TEXT_MUTED))
+                                                    .child("Reverse wave & effect travel direction"),
+                                            ),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .gap_1p5()
+                                            .child(pill_button(
+                                                "dir-fwd",
+                                                "→ Forward",
+                                                zone.direction == 0,
+                                                cx,
+                                                |this, _| {
+                                                    let zk = this.active_zone_key().to_string();
+                                                    this.engine.mutate_active_zone(&zk, |z| {
+                                                        z.direction = 0;
+                                                    });
+                                                    this.engine.save_config();
+                                                    this.refresh_state();
+                                                },
+                                            ))
+                                            .child(pill_button(
+                                                "dir-rev",
+                                                "← Reverse",
+                                                zone.direction != 0,
+                                                cx,
+                                                |this, _| {
+                                                    let zk = this.active_zone_key().to_string();
+                                                    this.engine.mutate_active_zone(&zk, |z| {
+                                                        z.direction = 1;
+                                                    });
+                                                    this.engine.save_config();
+                                                    this.refresh_state();
+                                                },
+                                            )),
+                                    ),
+                            )
                         })
                         // Separate GPU Brightness
                         .child(
@@ -314,7 +372,7 @@ pub fn render_lighting_tab(this: &RyzApp, cx: &mut Context<RyzApp>) -> impl Into
                                 .child(if this.show_more_lighting {
                                     "Hide ▲"
                                 } else {
-                                    "Zones, Direction & Tuning ▼"
+                                    "Zones, Flow Angle & Tuning ▼"
                                 }),
                         ),
                 )
@@ -492,39 +550,6 @@ pub fn render_lighting_tab(this: &RyzApp, cx: &mut Context<RyzApp>) -> impl Into
                                                             ),
                                                     ),
                                             ),
-                                    )
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .gap_2()
-                                            .child(pill_button(
-                                                "dir-fwd",
-                                                "→ Forward",
-                                                zone.direction == 0,
-                                                cx,
-                                                |this, _| {
-                                                    let zk = this.active_zone_key().to_string();
-                                                    this.engine.mutate_active_zone(&zk, |z| {
-                                                        z.direction = 0;
-                                                    });
-                                                    this.engine.save_config();
-                                                    this.refresh_state();
-                                                },
-                                            ))
-                                            .child(pill_button(
-                                                "dir-rev",
-                                                "← Reverse",
-                                                zone.direction != 0,
-                                                cx,
-                                                |this, _| {
-                                                    let zk = this.active_zone_key().to_string();
-                                                    this.engine.mutate_active_zone(&zk, |z| {
-                                                        z.direction = 1;
-                                                    });
-                                                    this.engine.save_config();
-                                                    this.refresh_state();
-                                                },
-                                            )),
                                     ),
                             ),
                     )

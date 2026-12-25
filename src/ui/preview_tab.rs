@@ -52,7 +52,16 @@ pub fn render_preview_tab(this: &RyzApp, _cx: &mut Context<RyzApp>) -> impl Into
                         .flex()
                         .gap_2()
                         .child(stat_pill("UI RENDER", format!("{ui_fps:.0} FPS"), EMERALD_BRIGHT))
-                        .child(stat_pill("HID STREAM", format!("{hw_fps:.0} FPS"), CYAN)),
+                        .child(stat_pill("HID STREAM", format!("{hw_fps:.0} FPS"), CYAN))
+                        .child(stat_pill(
+                            "FLOW",
+                            if preview.direction == 0 {
+                                "→ FWD".to_string()
+                            } else {
+                                "← REV".to_string()
+                            },
+                            EMERALD_BRIGHT,
+                        )),
                 ),
         )
         .child(

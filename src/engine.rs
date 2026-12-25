@@ -1146,8 +1146,7 @@ fn spawn_streaming_worker(engine: Arc<AppEngine>) -> JoinHandle<()> {
                 }
                 preview.strip.clear();
                 for seg in 0..24 {
-                    let seg_idx = if active_dir == 0 { seg } else { 23 - seg };
-                    let led_idx = (seg_idx * 5) % 120;
+                    let led_idx = (seg * 5) % 120;
                     let i = led_idx * 3;
                     preview.strip.push([buf1[i], buf1[i + 1], buf1[i + 2]]);
                 }
