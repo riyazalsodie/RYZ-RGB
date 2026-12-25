@@ -11,7 +11,9 @@ node_modules
 dist
 dist-ssr
 *.local
-src-tauri/target
+/target
+cooler_media/
+cooler_themes.json
 RYZRGB_Tauri.exe
 
 # Editor directories and files

@@ -1,0 +1,53 @@
+[package]
+name = "ryzrgb"
+version = "4.0.0"
+description = "RYZ RGB Studio Pro — GPU-Accelerated Native GPUI RGB & Cooler Controller"
+authors = ["Riyaz Alsodie"]
+edition = "2024"
+
+[build-dependencies]
+embed-resource = "3.0"
+
+[dependencies]
+gpui = "0.3.0"
+gpui_platform = "0.3.0"
+raw-window-handle = "0.6"
+smallvec = "1.6"
+pollster = "0.4"
+nusb = "0.1.14"
+tray-icon = "0.27"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Devices_HumanInterfaceDevice",
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_Storage_FileSystem",
+    "Win32_Security",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Registry",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Threading",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_SystemInformation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Media",
+    "Win32_UI_HiDpi",
+    "Win32_UI_WindowsAndMessaging",
+] }
+windows = { version = "0.62", features = [
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+] }
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+debug = false
+lto = "thin"
+codegen-units = 1
+strip = true
+

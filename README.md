@@ -1,217 +1,190 @@
-# ⚡ RYZRGB Studio Pro
+# RYZ RGB v4.0
 
 <p align="center">
-  <img src="assets/nasalization.ttf" alt="RYZRGB" width="0" height="0" />
-  <strong>Ultra-Lightweight, Zero-Bloat Native C++20 / DirectX 11 RGB Studio Engine</strong>
+  <img src="assets/logo.png" alt="RYZ RGB" width="96" />
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Language-C%2B%2B20-00599C?style=for-the-badge&logo=c%2B%2B" alt="C++20" />
-  <img src="https://img.shields.io/badge/Graphics-DirectX%2011-0078D7?style=for-the-badge" alt="DirectX 11" />
-  <img src="https://img.shields.io/badge/RAM%20Footprint-%3C%2045%20MB-10B981?style=for-the-badge" alt="RAM < 45 MB" />
-  <img src="https://img.shields.io/badge/CPU%20Usage-%3C%200.4%25-10B981?style=for-the-badge" alt="CPU < 0.4%" />
-  <img src="https://img.shields.io/badge/Target-MSI%20B550M%20PRO--VDH-ED1C24?style=for-the-badge" alt="MSI B550M" />
-  <img src="https://img.shields.io/badge/License-MIT-blue?style=for-the-badge" alt="License" />
+  <strong>GPU-Accelerated Native Rust &amp; GPUI RGB Controller + Thermalright LCD Cooler Studio</strong>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Version-v4.0.0-00e65c?style=for-the-badge" alt="Version v4.0.0" />
+  <img src="https://img.shields.io/badge/Rust-Edition%202024-DEA584?style=for-the-badge&logo=rust" alt="Rust Edition 2024" />
+  <img src="https://img.shields.io/badge/UI-GPUI%200.3%20%2F%20DirectX%2011-0078D7?style=for-the-badge" alt="GPUI 0.3 DirectX 11" />
+  <img src="https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011%20x64-10B981?style=for-the-badge" alt="Windows 10/11 x64" />
+  <img src="https://img.shields.io/badge/License-MIT-blue?style=for-the-badge" alt="MIT License" />
 </p>
 
 ---
 
-## 🚀 Overview
+## Overview
 
-**RYZRGB** is a standalone, high-performance addressable RGB control suite engineered in native **C++20** and rendered with **DirectX 11** and **Dear ImGui**. 
+**RYZ RGB v4.0** is a standalone, zero-telemetry desktop lighting and cooler LCD control suite rewritten in **pure native Rust** with **GPUI (DirectX 11)** GPU rendering.
 
-Built as a direct rejection of heavyweight Electron/Node.js-based lighting utilities, RYZRGB connects directly to the motherboard's USB HID microcontroller to deliver 60+ FPS fluid spatial lighting waves, 360-degree direction dials, audio reactive spectrums, and screen ambient mirroring—while consuming **under 45 MB of RAM** and virtually **0% CPU**.
-
----
-
-## ⚡ Architectural Comparison: RYZRGB vs. Industry Suites
-
-| Metric / Dimension | ⚡ **RYZRGB Studio Pro** | 🔴 **SignalRGB** | 🟡 **Corsair iCUE** | 🐉 **MSI Center / Mystic** |
-| :--- | :--- | :--- | :--- | :--- |
-| **Core Architecture** | **Native C++20 / Win32 / DX11** | Chromium / Electron / Node.js | Qt / C++ / Background Daemons | .NET / WCF Services / UWP |
-| **RAM Footprint** | **~42 MB** | 380 MB – 650 MB | 450 MB – 900 MB | 280 MB – 500 MB |
-| **Idle CPU Overhead** | **< 0.4%** | 3.5% – 9.0% | 2.5% – 6.0% | 1.8% – 4.5% |
-| **Cold Boot Latency** | **< 120 ms (Instant)** | 7,000 ms – 14,000 ms | 6,000 ms – 11,000 ms | 10,000 ms – 20,000 ms |
-| **Hardware IO Path** | **Direct Kernel Win32 HID Handle** | `node-hid` / WinUSB abstraction | Virtual Bus Driver Stack | Multi-service WCF IPC pipeline |
-| **Executable Size** | **~1.09 MB (Single Binary)** | ~180 MB installer (> 400 MB disk) | ~1.1 GB installer (> 2.5 GB disk) | ~600 MB suite |
-| **Telemetry & Privacy** | **Zero Tracking / Zero Telemetry** | Mandatory Account & Analytics | Cloud Analytics & Telemetry | Device Telemetry & Update Services |
-| **Window Frame** | **DWM Borderless (Hardware Rounded)** | Custom Webview Frame | Qt Borderless Frame | Standard Windows Frame |
+It talks directly to your **MSI B550M** USB HID controller, **NVIDIA GPU** NVAPI I2C bus, and **Thermalright USB LCD** cooler display with no webview, no Node.js runtime, no background vendor bloat, and instant native performance.
 
 ---
 
-## 🛠️ Core Systems & Features
+## Download & Install
 
-### 1. 360-Degree Draggable Directional Compass
-- Real-time angular propagation vector solver ($0^\circ - 360^\circ$).
-- Cardinal and ordinal heading snap points (East, Southeast, South, Southwest, West, Northwest, North, Northeast).
-- Bidirectional wave inversion switch (**Forward >>>** / **<<< Reverse**).
+Grab the latest release from [GitHub Releases](https://github.com/riyazalsodie/RYZ-RGB/releases/latest):
 
-### 2. Fluid Monotonic Traveling Wave Pipeline
-- Eliminates symmetric standing-wave bouncing by implementing monotonic angular phase offsets:
-  $$\text{Phase}(i) = \frac{\text{LED}_i}{\text{LEDsPerFan}} + (\text{FanIdx} \cdot \Delta) + \text{AngleHeading}$$
-- Non-linear perceptual brightness gamma compensation ($V_{\text{out}} = 0.05 + 0.95 \cdot B^{1.4}$) ensuring WS2812 diode visibility across low duty cycles.
-
-### 3. Screen Ambient Mirroring (DXGI Desktop Duplication)
-- Real-time monitor edge sampling using native GPU desktop duplication (`IDXGIOutputDuplication`).
-- Direct VRAM border extraction with sub-2ms latency, syncing PC chassis fans to in-game explosions and cinematics with zero CPU copying.
-
-### 4. Audio Reactive Spectrum Visualizer (WASAPI Loopback)
-- Intercepts desktop audio streams via Windows Audio Session API (`WASAPI`) loopback.
-- 64-band Fast Fourier Transform (FFT) mapping bass kicks ($20\text{ Hz} - 150\text{ Hz}$) to center fan hubs and mid/treble frequencies to outer ring flow.
-
-### 5. Hardware Thermal Reactive Guard
-- Real-time CPU and GPU temperature telemetry tracking.
-- Automated gradient shifting into amber/crimson thermal alert waves whenever temperatures exceed user-defined safety ceilings.
-
-### 6. Native Win32 / DWM Hardware Rounded Borderless Frame
-- Pure borderless client area stripping standard OS titlebar frames via `WM_NCCALCSIZE`.
-- Hardware window boundary region clipping (`CreateRoundRectRgn`) eliminating corner artifact halos.
-- Custom antialiased vector Minimize and Close titlebar controls with box-free hover states.
-
-### 7. Dual Typography Architecture
-- **Nasalization:** Reserved exclusively for the primary `"RYZRGB"` titlebar brand mark.
-- **JetBrains Mono:** High-precision monospace typography powering all sliders, readouts, button labels, and system telemetry stats.
+| File | Type | Notes |
+| :--- | :--- | :--- |
+| **`RYZRGB_Setup_v4.0.0.exe`** | Inno Setup Installer (x64) | Recommended. Installs per-user by default (optional all-users dialog), creates Start Menu & optional Desktop shortcuts, optional Windows auto-startup (`-minimized`), and clean uninstallation. |
+| **`RYZRGB_v4.0.0_Portable.exe`** | Portable Single Binary (x64) | No installation required. Run anywhere; stores `ryzrgb_config.ini`, `cooler_themes.json`, and `cooler_media/` beside the executable. |
 
 ---
 
-## 🔌 Hardware Compatibility & Technical Wire Protocol
+## What's New in v4.0 / Core Features
 
-Designed and tuned for **MSI B550M PRO-VDH** motherboards with integrated USB microcontroller:
+### 1. Native Rust + GPUI DirectX 11 UI
+- GPU-accelerated **100+ FPS** interface powered by `gpui 0.3.0` and DirectX 11 with zero webview overhead.
+- **Pitch-Black OLED (`#000000`) & Neon Green (`#00e65c`)** design system with embedded monochrome vector SVG sidebar icons.
+- **Hardware-rounded borderless window** — DWM rounded corners on Windows 11 and DPI-aware `CreateRoundRectRgn` / `SetWindowRgn` clipping on Windows 10 (automatically cleared when maximized), plus edge/corner resize strips.
+- Bundled typography: **Nasalization** for branding and **JetBrains Mono** for controls and live telemetry.
 
-- **USB Vendor ID (VID):** `0x1462` (Micro-Star International)
-- **USB Product ID (PID):** `0x7C95` (MSI LED Controller)
-- **Report `0x52` (Initialization & Mode Sync):**
-  - Payload: 185 Bytes
-  - Configures controller into direct dynamic software-override mode.
-- **Report `0x53` (ARGB Spatial Per-LED Stream):**
-  - Payload: 725 Bytes
-  - Header: `0x53, 0x00, 0x01`
-  - Zone 1 (JRAINBOW1): 360 Bytes ($120 \text{ LEDs} \times 3\text{B RGB}$)
-  - Zone 2 (JRAINBOW2): 360 Bytes ($120 \text{ LEDs} \times 3\text{B RGB}$)
-  - 12V JRGB Sync byte trailer
+### 2. Lighting Studio (Effect Mode & Color Mode)
+- **34 built-in effects (`0..=33`)**, including Flow RGB, Cyberpunk (`#6`), Rainbow, Breathing, Dual Tone, Fire, Plasma, and Solid Color.
+- Clean **Effect Mode / Color Mode** switcher that automatically keeps your active effect and palette in sync.
+- Open Color Mode picker with **72-segment GPU Hue spectrum slider**, Saturation, R/G/B sliders, and **16 quick swatches**.
+- **360° directional compass**, Forward/Reverse flow switch, Speed, Wave Density, and LEDs-per-fan controls.
+- **Sync All** or independent zone control across `JRAINBOW1`, `JRAINBOW2`, `12V JRGB`, and `GPU`.
+- Non-linear perceptual low-brightness floor and `0% ↔ 1%` hardware wake transition fix, plus throttled 12V JRGB color updates.
+
+### 3. NVIDIA GPU RGB Control (NVAPI I2C)
+- Direct **NVAPI I2C** streaming (`Port 1 @ 0x68`) with DXGI adapter detection.
+- Independent GPU brightness slider and one-click hardware wake / re-sync.
+
+### 4. Thermalright USB LCD Cooler Studio (TRCC-Style)
+- Direct **WinUSB** communication (`0x87AD:0x70DB`) via `nusb` with no TRCC background service needed.
+- **2-pane Studio layout**: **Theme Editor** / **Local Themes** on the left and an interactive **320×320 drag-and-drop LCD preview** on the right with magnetic center snap guides and empty-space photo drag-panning.
+- Customizable overlay widgets: `CPU°`, `GPU°`, `CPU%`, `GPU%`, `RAM%`, `Clock`, `Date`, and `Custom Text` in **`text`**, **`pill`**, **`bar`**, or **`gauge`** styles with nudge, center, size, color, and label controls.
+- **Smooth decoupled media playback** for animated GIF, WebP, PNG, and JPEG backgrounds:
+  - Pre-decoded frame cache (up to 300 frames with uniform fractional timing preservation and O(log N) frame lookup).
+  - Precomputed X lookup table with fused integer dimming and fast O(1)-per-pixel separable box blur.
+  - Dedicated `Condvar`-driven USB sender thread with latest-frame drop semantics (`33ms` animated / `350ms` static pacing) and dynamic JPEG quality ladder (`78 → 40`).
+- Persistent saved themes stored in `cooler_themes.json` and one-click **TRCC process takeover**.
+
+### 5. Presets, Live Chassis Preview & System Tray
+- Persistent INI configuration & custom lighting profiles in `ryzrgb_config.ini`.
+- Real-time GPU-rendered chassis preview.
+- Windows auto-startup support (`-minimized` / `/tray`) and conflicting process detection (MSI Center, Mystic Light, SignalRGB, OpenRGB, iCUE, TRCC).
+- Always-on **foreground system tray event loop** ensuring reliable restore on left-click, double-click, or **Open RYZ RGB**, plus **Toggle Master Lights**, **Re-sync Hardware**, and **Exit RYZ RGB** while hidden or minimized.
 
 ---
 
-## 📂 Repository Structure
+## Hardware Compatibility & Wire Protocols
+
+| Device / Subsystem | Interface / IDs | Protocol Details |
+| :--- | :--- | :--- |
+| **MSI B550M PRO-VDH** (and compatible MSI RGB controllers) | USB HID (`VID: 0x1462`, `PID: 0x7C95`) | Report `0x52` (185B init & 12V JRGB mode sync) + Report `0x53` (725B per-LED ARGB stream for `JRAINBOW1` & `JRAINBOW2`). |
+| **NVIDIA GPU RGB** | NVAPI I2C (`Port 1`, `0x68 << 1`) + DXGI | Direct 64-byte `NV_I2C_INFO_V3` register streaming with independent brightness. |
+| **Thermalright USB LCD** | WinUSB (`VID: 0x87AD`, `PID: 0x70DB`) | Direct USB LCD frame streaming via `nusb` with JPEG quality ladder and RGB rotation/resize/brightness pipeline. |
+
+---
+
+## Repository Structure
 
 ```text
 RYZRGB/
-├── assets/                       # Custom typography and application assets
-│   ├── jetbrains_mono.ttf        # JetBrains Mono Medium (Primary UI Font)
-│   ├── jetbrains_mono_bold.ttf   # JetBrains Mono Bold (Headers)
-│   └── nasalization.ttf          # Nasalization (RYZRGB Title Brand Font)
-├── native-core/                  # Core native C++ implementation
-│   └── main_gui.cpp              # Win32, D3D11, ImGui, HID Engine, Telemetry
-├── installer/                    # Modern standalone GUI setup installer
-│   ├── main_installer.cpp        # C++20 / DX11 / ImGui setup wizard & shell hooks
-│   ├── installer.rc              # Win32 resource script embedding application payload
-│   └── resource.h                # Embedded payload resource IDs
-├── third_party/                  # Vendored dependencies
-│   └── imgui/                    # Dear ImGui core & Win32/DX11 backends
-├── ryzrgb_config.ini             # Persistent hardware and custom effect profile storage
-└── README.md                     # Technical architecture specification
+├── assets/                    # App icon (.ico/.rc), logo.png, bundled fonts (.ttf)
+├── installer/
+│   ├── ryzrgb.iss             # Inno Setup 6 installer script (v4.0.0)
+│   ├── installer.rc           # Legacy v3.0 C++ installer resource script
+│   ├── main_installer.cpp     # Legacy v3.0 C++ installer source
+│   └── resource.h             # Legacy v3.0 C++ installer resource IDs
+├── native-core/               # Legacy v3.0 C++20 / DirectX 11 / ImGui reference
+├── src/
+│   ├── main.rs                # GPUI entrypoint, window frame rounding & tray event loop
+│   ├── engine.rs              # Decoupled HID, GPU, cooler render & USB sender workers
+│   ├── cooler_render.rs       # Frame cache, O(1) blur, media blit & overlay renderer
+│   ├── state.rs               # INI persistence (ryzrgb_config.ini) & Windows startup registry
+│   ├── hw/
+│   │   ├── msi_hw.rs          # MSI USB HID protocol (Reports 0x52 / 0x53)
+│   │   ├── gpu_hw.rs          # NVAPI I2C & DXGI GPU detection
+│   │   ├── cooler_hw.rs       # Thermalright WinUSB LCD transport & overlay models
+│   │   ├── effects.rs         # 34 lighting effects & perceptual brightness curve
+│   │   └── sensors.rs         # CPU/RAM/GPU telemetry & local clock
+│   └── ui/
+│       ├── mod.rs             # RyzApp root state, drag handlers & frame loop
+│       ├── theme.rs           # Pitch-black OLED & Neon Green palette
+│       ├── icons.rs           # Embedded monochrome vector SVG assets
+│       ├── sidebar.rs         # Navigation sidebar & live status telemetry
+│       ├── titlebar.rs        # Custom borderless titlebar & window controls
+│       ├── widgets.rs         # Custom GPU sliders, toggles, pills & color pickers
+│       ├── lighting_tab.rs    # Effect/Color Mode studio & 360° compass
+│       ├── cooler_tab.rs      # TRCC-style 2-pane LCD editor & drag-and-drop preview
+│       ├── presets_tab.rs     # Saved profile management
+│       ├── preview_tab.rs     # Live chassis preview
+│       └── settings_tab.rs    # Tray, startup, conflict & hardware diagnostics
+├── build.rs                   # Embeds Windows icon resource via embed-resource
+├── Cargo.toml                 # Rust Edition 2024 package & release profile
+├── ryzrgb_config.ini          # Example persistent configuration
+└── README.md
 ```
 
 ---
 
-## 🔨 Building From Source
+## Building From Source
 
 ### Prerequisites
-- **Windows 10 / 11 64-bit**
-- **Microsoft Visual Studio 2022 / 2026** (C++ Desktop Development workload)
-- **Windows 10/11 SDK** (D3D11, DWM, SetupAPI, HID libraries)
+- **Windows 10 / 11 (x64)**
+- **Rust toolchain** (MSVC target, Edition 2024 support)
+- **Visual Studio Build Tools** (C++ desktop tools & Windows SDK)
+- **Inno Setup 6** (optional, only to compile the installer)
 
-### 1. Compiling the Main Engine (`RYZRGB.exe`)
+### 1. Run Unit Tests & Build Release Binary
 
-Open an **x64 Native Tools Command Prompt for VS** and run:
-
-```cmd
-cl /O2 /std:c++20 /EHsc ^
-   /I"third_party\imgui" ^
-   native-core\main_gui.cpp ^
-   third_party\imgui\imgui.cpp ^
-   third_party\imgui\imgui_draw.cpp ^
-   third_party\imgui\imgui_tables.cpp ^
-   third_party\imgui\imgui_widgets.cpp ^
-   third_party\imgui\backends\imgui_impl_win32.cpp ^
-   third_party\imgui\backends\imgui_impl_dx11.cpp ^
-   /Fe:RYZRGB.exe ^
-   /link /SUBSYSTEM:WINDOWS ^
-   user32.lib gdi32.lib dwmapi.lib shell32.lib advapi32.lib
+```powershell
+cargo test --release
+cargo build --release
 ```
 
-### 2. Compiling the Modern Setup Installer (`RYZRGB_Setup.exe`)
+The standalone executable is written to `target\release\ryzrgb.exe`.
 
-To compile the self-contained single-file installer embedding the core executable, assets, and config:
+### 2. Compile the Inno Setup Installer
 
-```cmd
-rc.exe /fo "installer\installer.res" "installer\installer.rc"
-
-cl /O2 /std:c++20 /EHsc ^
-   /I"third_party\imgui" /I"installer" ^
-   installer\main_installer.cpp ^
-   third_party\imgui\imgui.cpp ^
-   third_party\imgui\imgui_draw.cpp ^
-   third_party\imgui\imgui_tables.cpp ^
-   third_party\imgui\imgui_widgets.cpp ^
-   third_party\imgui\backends\imgui_impl_win32.cpp ^
-   third_party\imgui\backends\imgui_impl_dx11.cpp ^
-   installer\installer.res ^
-   /Fe:RYZRGB_Setup.exe ^
-   /link /SUBSYSTEM:WINDOWS ^
-   user32.lib gdi32.lib dwmapi.lib shell32.lib advapi32.lib ole32.lib shlwapi.lib d3d11.lib
+```powershell
+& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "installer\ryzrgb.iss"
 ```
 
-The resulting `RYZRGB_Setup.exe` is a 2.6 MB self-contained modern GUI wizard with zero external dependencies, automated silent mode (`/S`), custom folder selection, Desktop/Start Menu shortcuts, and Windows Add/Remove Programs integration.
+The installer is output to `dist\RYZRGB_Setup_v4.0.0.exe`.
 
 ---
 
-## ⚙️ Configuration (`ryzrgb_config.ini`)
+## Configuration (`ryzrgb_config.ini`)
 
-RYZRGB automatically persists all active channel states, speeds, headings, and custom preset profiles into `ryzrgb_config.ini`:
+RYZ RGB automatically creates and updates `ryzrgb_config.ini` (alongside `cooler_themes.json` and `cooler_media/` for the LCD Cooler Studio) in the same directory as the executable:
 
 ```ini
 [General]
 masterPower=1
 syncAll=1
+gpuIndependentBrightness=1
 streamRateFps=60
 minimizeToTray=1
 closeToTray=1
-autoStartup=0
+autoStartup=1
 startMinimized=0
 autoHealUsb=1
 
 [MasterZone]
-effect=2
+effect=1
 brightness=85
-speed=1.400000
-waveWidth=1.000000
-ledsPerFan=12
+speed=1.4
+waveWidth=1
 direction=0
-angleDegrees=45.000000
-paletteCount=2
-color_0=0.060000,0.720000,0.350000
-color_1=0.000000,0.000000,0.000000
-
-[Profiles]
-count=3
-
-[Profile_0]
-name=Cyber Emerald
-effect=2
-brightness=100
-speed=1.500000
-waveWidth=1.200000
+angleDegrees=45
 ledsPerFan=12
-direction=0
-angleDegrees=90.000000
 paletteCount=2
-color_0=0.060000,0.980000,0.550000
-color_1=0.020000,0.040000,0.030000
+color0=0.06,0.72,0.35,1
+color1=0,0,0,1
 ```
 
 ---
 
-## 📜 License
+## License
 
-Distributed under the **MIT License**. Engineered for local diagnostic research, esports tournaments, and enthusiast desktop hardware introspection.
+Distributed under the **MIT License**.
