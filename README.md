@@ -91,11 +91,7 @@ Grab the latest release from [GitHub Releases](https://github.com/riyazalsodie/R
 RYZRGB/
 ├── assets/                    # App icon (.ico/.rc), logo.png, bundled fonts (.ttf)
 ├── installer/
-│   ├── ryzrgb.iss             # Inno Setup 6 installer script (v4.0.0)
-│   ├── installer.rc           # Legacy v3.0 C++ installer resource script
-│   ├── main_installer.cpp     # Legacy v3.0 C++ installer source
-│   └── resource.h             # Legacy v3.0 C++ installer resource IDs
-├── native-core/               # Legacy v3.0 C++20 / DirectX 11 / ImGui reference
+│   └── ryzrgb.iss             # Inno Setup 6 installer script (v4.0.0)
 ├── src/
 │   ├── main.rs                # GPUI entrypoint, window frame rounding & tray event loop
 │   ├── engine.rs              # Decoupled HID, GPU, cooler render & USB sender workers
